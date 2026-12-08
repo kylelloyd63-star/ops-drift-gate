@@ -242,7 +242,11 @@ export function scanRepository(rootInput, options = {}, sharedGuard) {
       }
       let covered = false;
       for (const rule of SERVICE_RULES) if (rule.envPatterns?.some(re => re.test(env.name))) { covered = true; addEvidence(services, rule, { path: normalized, kind: "env", detail: `environment variable name: ${env.name}`, line: lineFor(env.index) }); }
-      if (!covered && !unevaluated.has(env.name) && candidateName(env.name)) unevaluated.set(env.name, { name: env.name, path: safeText(normalized), line: lineFor(env.index) });
+      if (!covered && candidateName(env.name)) {
+        const occurrence = { name: env.name, path: safeText(normalized), line: lineFor(env.index) };
+        const prior = unevaluated.get(env.name);
+        if (!prior || occurrence.path < prior.path || (occurrence.path === prior.path && occurrence.line < prior.line)) unevaluated.set(env.name, occurrence);
+      }
     }
 
     if (detectionEligible) for (const rule of SERVICE_RULES) {
