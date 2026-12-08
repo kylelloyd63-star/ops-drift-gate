@@ -20,7 +20,7 @@ test("version module reads package.json instead of a hardcoded release", () => {
 });
 
 test("JSON version matches the package version", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-version-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-version-")));
   fs.writeFileSync(path.join(dir, "app.js"), "console.log('ok');\n");
   try {
     assert.equal(machineReport(auditRepository(dir)).tool.version, packageVersion);
