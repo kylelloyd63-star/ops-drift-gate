@@ -102,7 +102,7 @@ test("init does not create a manifest when scanning fails", () => temp((root, wr
 test("a missing manifest tells the operator to run init", () => temp((root, write) => {
   write("package.json", '{"dependencies":{"resend":"*"}}');
   assert.match(formatReport(auditRepository(root)), /No custody manifest found\. Run `ops-drift init`/);
-  const quiet = fs.mkdtempSync(path.join(os.tmpdir(), "ops-empty-"));
+  const quiet = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-empty-")));
   try { assert.equal(formatReport(auditRepository(quiet)).includes("ops-drift init"), false); }
   finally { fs.rmSync(quiet, { recursive: true, force: true }); }
 }));
