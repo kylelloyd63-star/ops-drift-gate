@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.3
+
+No new blocking detectors. A repository that passed with 0.1.2 passes with 0.1.3, and exit codes are unchanged.
+
+- Command-line mistakes say what was wrong and point at `--help`. An unknown option, a second path, and `--manifest` without a value each have their own message. In 0.1.2 they all printed `SCAN_OR_CONFIGURATION_ERROR`.
+- A scan path that does not exist reports `SCAN_ROOT_NOT_FOUND`.
+- An incomplete scan names the offending path in the text report, for example `SYMLINK_OR_JUNCTION at .venv/lib64`, and adds a one-line hint. Links are still rejected and never followed.
+- Manifest errors name the file and the line, for YAML and JSON manifests: `INVALID_YAML_INDENTATION (ops.yaml line 7)`.
+- Reports list unevaluated candidates: credential-shaped environment variable names that no provider rule covers. They are informational, never change the status or the exit code, and report names only. A PASS with candidates says that it covers known providers only.
+- `--json` adds `unevaluated_candidates` and `summary.unevaluated_candidate_count`. A warning can carry `path`, `line`, or `message`. Nothing was removed or renamed. A command-line mistake has the code `USAGE_ERROR`.
+- The README manifest example is valid standard YAML, and the two-space indentation rule is documented. The README lists every supported provider and says what a PASS does and does not cover.
+- The npm publish workflow sends stable versions to `latest` and prereleases to `next`, refuses a version that is already published, and refuses a commit that the matching version tag does not point at.
+- Tests resolve the temp folder before use, so the suite runs where the temp folder sits behind a symbolic link, as on macOS. CI adds macOS.
+- Not listed under 0.1.2 at the time: since 0.1.2, hyphen- or underscore-prefixed secret and credential data files such as `secrets-prod.json` are skipped without being read.
+
 ## 0.1.2
 
 - Read `tool.version` from `package.json` for `--version` and `--json`. This fixes the published 0.1.1 report, which printed `0.1.0`.

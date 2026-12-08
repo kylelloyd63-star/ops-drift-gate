@@ -12,6 +12,15 @@ const CONFIG_EXTENSIONS = new Set([".toml", ".yaml", ".yml", ".json", ".jsonc"])
 const HYGIENE_ONLY_EXTENSIONS = new Set([".cfg", ".ini", ".xml"]);
 const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "poetry.lock", "pipfile.lock"]);
 const ENV_TEMPLATES = new Set([".env.example", ".env.sample", ".env.template"]);
+// Environment variable names that look like a credential or service endpoint. Used only to list
+// names that no provider rule covers; it never creates evidence and never affects the gate.
+const CANDIDATE_NAME = /(?:^|_)(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|DSN|URL|URI|ENDPOINT|WEBHOOK|CREDENTIALS?|CLIENT_ID|API)(?:_|$)/;
+const FRAMEWORK_PREFIX = /^(?:NEXT_PUBLIC|VITE|PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY)_/;
+const OWN_ADDRESS = new Set(["URL", "BASE_URL", "APP_URL", "SITE_URL", "PUBLIC_URL", "API_URL", "HOST_URL", "SERVER_URL", "FRONTEND_URL", "BACKEND_URL", "CLIENT_URL", "CALLBACK_URL", "REDIRECT_URL", "REDIRECT_URI"]);
+function candidateName(name) {
+  if (!CANDIDATE_NAME.test(name) || /^GITHUB_/.test(name)) return false;
+  return !OWN_ADDRESS.has(name.replace(FRAMEWORK_PREFIX, ""));
+}
 const TEXT_EXTENSIONS = new Set([
   ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".jsonc", ".yaml", ".yml", ".toml",
   ".py", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".sh", ".bash", ".zsh", ".md", ".txt", ".html", ".htm", ".vue", ".svelte", ".css"
@@ -170,6 +179,7 @@ export function scanRepository(rootInput, options = {}, sharedGuard) {
   const deferredNpm = [];
   const ruleById = new Map(SERVICE_RULES.map(rule => [rule.id, rule]));
   const envVars = new Map();
+  const unevaluated = new Map();
   const skippedSensitiveFiles = [];
   const hygiene = [];
   const notes = [];
@@ -230,7 +240,9 @@ export function scanRepository(rootInput, options = {}, sharedGuard) {
         if (envVars.size >= limits.evidence) fail("EVIDENCE_COUNT_LIMIT");
         envVars.set(key, { name: env.name, path: safeText(normalized), line: lineFor(env.index) });
       }
-      for (const rule of SERVICE_RULES) if (rule.envPatterns?.some(re => re.test(env.name))) addEvidence(services, rule, { path: normalized, kind: "env", detail: `environment variable name: ${env.name}`, line: lineFor(env.index) });
+      let covered = false;
+      for (const rule of SERVICE_RULES) if (rule.envPatterns?.some(re => re.test(env.name))) { covered = true; addEvidence(services, rule, { path: normalized, kind: "env", detail: `environment variable name: ${env.name}`, line: lineFor(env.index) }); }
+      if (!covered && !unevaluated.has(env.name) && candidateName(env.name)) unevaluated.set(env.name, { name: env.name, path: safeText(normalized), line: lineFor(env.index) });
     }
 
     if (detectionEligible) for (const rule of SERVICE_RULES) {
@@ -292,6 +304,7 @@ export function scanRepository(rootInput, options = {}, sharedGuard) {
     candidateBytes,
     services: findings,
     envVars: [...envVars.values()].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)),
+    unevaluated: [...unevaluated.values()].sort((a, b) => a.name.localeCompare(b.name)),
     skippedSensitiveFiles: skippedSensitiveFiles.sort(),
     hygiene: hygiene.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line || a.check.localeCompare(b.check) || a.rule.localeCompare(b.rule)),
     notes: notes.sort((a, b) => a.path.localeCompare(b.path) || a.code.localeCompare(b.code)),

@@ -14,42 +14,57 @@ It never guesses account ownership. Machine-detected evidence and human-confirme
 
 ## Status
 
-The [stable npm package](https://www.npmjs.com/package/ops-drift-gate/v/0.1.2) is `0.1.2` (`latest`). The [npm preview](https://www.npmjs.com/package/ops-drift-gate/v/0.2.0-rc.0) is `0.2.0-rc.0` (`next`). The source on this branch is `0.1.2`. The GitHub Action uses its own release tag, shown below.
+The [stable npm package](https://www.npmjs.com/package/ops-drift-gate/v/0.1.3) is `0.1.3` (`latest`), and the GitHub Action tag is `v0.1.3`. The [npm preview](https://www.npmjs.com/package/ops-drift-gate/v/0.2.0-rc.0) is `0.2.0-rc.0` (`next`).
 
-v0.1.2 skips test and fixture paths by default, adds `ops-drift init`, and detects form backends, static hosting, custom domains, and package registries. `--json` reports `tool.version` from `package.json`. Optional `--hygiene` checks look for secret-shaped tokens, personal email providers, and absolute local paths without copying the matched text into the report.
+v0.1.3 makes the tool easier to use and adds no blocking detectors. Errors say what went wrong and where, manifest errors name the file and line, and every report lists credential-shaped environment variable names that no provider rule covers. See the [changelog](CHANGELOG.md).
 
-**Upgrading from 0.1.1.** Version 0.1.2 adds blocking detectors. A form action, a form script source, a hosting file, a package-registry publish step, or a custom-domain key in a known hosting config can fail a repository that previously passed, until that provider is recorded in `ops.yaml`. A bare hostname in `.js`, `.html`, or `.py` stays informational and does not fail the gate by itself.
+**Upgrading from 0.1.1.** Version 0.1.2 added blocking detectors. A form action, a form script source, a hosting file, a package-registry publish step, or a custom-domain key in a known hosting config can fail a repository that previously passed, until that provider is recorded in `ops.yaml`. A bare hostname in `.js`, `.html`, or `.py` stays informational and does not fail the gate by itself.
 
 The core has zero runtime dependencies and requires Node 24+.
 
 Run in an isolated stable checkout, before executing target code and with no concurrent writer. See [supported execution and limits](docs/execution-model.md). A complete result does not establish filesystem isolation.
 
-Provider detection includes Vercel, Netlify, GitHub Pages, Cloudflare, Cloudflare Pages, custom domains, Supabase, Stripe, Resend, Twilio, Firebase, AWS, Sentry, OpenAI API, GitHub Actions, scheduled jobs, FormSubmit, Formspree, Netlify Forms, Getform, Web3Forms, the npm registry, and PyPI.
+## What it detects
+
+Ops Drift Gate knows these providers and no others:
+
+- **Hosting:** Vercel, Netlify, GitHub Pages, Cloudflare Pages
+- **Backend, data, and cloud:** Supabase, Firebase, AWS, Cloudflare
+- **Payments, email, and messaging:** Stripe, Resend, Twilio
+- **Forms:** FormSubmit, Formspree, Netlify Forms, Getform, Web3Forms
+- **Observability and AI:** Sentry, OpenAI API
+- **Automation and release:** GitHub Actions, scheduled jobs, the npm registry, PyPI
+- **DNS:** custom domains
+
+**A PASS means no undocumented provider from this list was found. It does not mean the repository has no other external dependencies.** A project built on a provider that is not listed passes cleanly. The [unevaluated candidates](#unevaluated-candidates) in every report are there to make that gap visible.
 
 ## Quick start
 
-With Node 24 or newer, open a terminal in the repository you want to check. Run the stable scan:
+With Node 24 or newer, open a terminal in the repository you want to check and run:
 
 ```bash
-npx --yes ops-drift-gate@0.1.2 .
+npx --yes ops-drift-gate@0.1.3 .
 ```
 
-Look for services your code appears to use that are missing from your service list. Confirm account ownership and access before handing the repository off.
-
-### Try the preview
-
-The release demo uses this version:
+The report lists the services your code appears to use and marks the ones missing from your custody manifest. Write a starter manifest from what the scanner found. `init` never overwrites `ops.yaml`, `ops.yml`, or `ops.json`:
 
 ```bash
-npx --yes ops-drift-gate@0.2.0-rc.0 .
+npx --yes ops-drift-gate@0.1.3 init .
 ```
 
-To open the preview's local report viewer, run the second command and open the URL it prints. In the viewer, load the JSON file saved by the first command. These commands work in Bash, Command Prompt, and PowerShell 7:
+Fill in the owner, billing owner, transferability, and recovery procedure for each service. Then gate undocumented providers in CI:
 
 ```bash
-npx --yes ops-drift-gate@0.2.0-rc.0 . --json > ../ops-drift-report.json
-npx --yes ops-drift-gate@0.2.0-rc.0 --view
+npx --yes ops-drift-gate@0.1.3 . --ci
 ```
+
+Also require complete custody for production-required service instances:
+
+```bash
+npx --yes ops-drift-gate@0.1.3 . --ci --require-custody
+```
+
+Without `--ci` the exit code stays `0` even when the report says FAIL, so a first scan never breaks anything.
 
 ### From a source checkout
 
@@ -57,25 +72,22 @@ npx --yes ops-drift-gate@0.2.0-rc.0 --view
 node src/cli.js .
 ```
 
-Write a starter custody manifest from what the scanner found. `init` refuses to overwrite `ops.yaml`, `ops.yml`, or `ops.json`:
+### Try the 0.2 preview
+
+The `next` preview adds a local report viewer. It was published before 0.1.3 and does not yet include the 0.1.3 diagnostics.
 
 ```bash
-node src/cli.js init .
+npx --yes ops-drift-gate@0.2.0-rc.0 .
 ```
 
-Future automated publishes use OIDC trusted publishing plus npm staged publishing so a maintainer still approves each release with 2FA.
-
-Gate undocumented providers in CI:
+To use the viewer, save a JSON report beside the repository, then start the viewer. These commands work in Bash, Command Prompt, and PowerShell 7:
 
 ```bash
-node src/cli.js . --ci
+npx --yes ops-drift-gate@0.2.0-rc.0 . --json > ../ops-drift-report.json
+npx --yes ops-drift-gate@0.2.0-rc.0 --view
 ```
 
-Also require complete custody for production-required service instances:
-
-```bash
-node src/cli.js . --ci --require-custody
-```
+Open the URL the second command prints and load `ops-drift-report.json` in the viewer.
 
 ## The custody manifest
 
@@ -92,7 +104,7 @@ services:
       owner: Payments team
       billing_owner: Finance
       transferable: true
-      recovery_procedure: Protected runbook: PAYMENTS-01
+      recovery_procedure: "Protected runbook: PAYMENTS-01"
 
   stripe-test:
     provider: stripe
@@ -102,10 +114,12 @@ services:
       owner: Engineering
       billing_owner: Engineering
       transferable: true
-      recovery_procedure: Protected runbook: PAYMENTS-TEST
+      recovery_procedure: "Protected runbook: PAYMENTS-TEST"
 ```
 
 The v0.1 parser deliberately supports a small mapping-only YAML subset: nested key/value mappings, strings, booleans, numbers, and nulls. No arrays, anchors, tags, or executable YAML features.
+
+Indent with exactly two spaces per level. Tabs and other widths are rejected. Put a value in double quotes when it contains a colon followed by a space, as the recovery procedures above do, so that other YAML tools read the file the same way. When the manifest is invalid, the error names the file and the line, for example `INVALID_YAML_INDENTATION (ops.yaml line 7)`.
 
 Test and fixture paths are skipped unless the manifest opts in:
 
@@ -142,9 +156,24 @@ Evidence is classified deterministically.
 
 Weak findings are reported but do **not** fail the undocumented-provider gate until corroborated. A stray hostname or class name does not break CI by itself.
 
+## Unevaluated candidates
+
+The scanner collects environment variable **names** from source, workflow files, and the three env templates. A name that looks like a credential or a service endpoint (it contains a part such as `KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `DSN`, `URL`, `URI`, `ENDPOINT`, `WEBHOOK`, `CREDENTIALS`, `CLIENT_ID`, or `API`) and that no provider rule covers is listed as an unevaluated candidate:
+
+```text
+Unevaluated candidates: 2
+  Credential-shaped environment variable names that no provider rule covers. Informational; they never change the gate.
+    CLERK_SECRET_KEY — src/auth.js:4
+    DATABASE_URL — src/db.js:1
+Gate status: PASS
+PASS covers the providers this version knows. Review the 2 unevaluated candidate(s) listed above yourself.
+```
+
+Candidates are informational. They never create provider evidence and never change the status, the blocking findings, or the exit code. Only names are reported, never values. `GITHUB_*` names and an application's own address (`BASE_URL`, `NEXT_PUBLIC_APP_URL`, and similar) are left out. A provider that is used only through a package, with no environment variable in the scanned files, does not appear here.
+
 ## GitHub Action
 
-The published tag `v0.1.1` accepts only the inputs that release implements: `path`, `manifest`, `fail_on_undocumented`, and `require_custody`.
+Tags `v0.1.2` and later accept six inputs: `path`, `manifest`, `fail_on_undocumented`, `require_custody`, `hygiene`, and `include_tests`. The older `v0.1.1` tag accepts only the first four.
 
 ```yaml
 name: Operational custody check
@@ -163,7 +192,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: kylelloyd63-star/ops-drift-gate@v0.1.1
+      - uses: kylelloyd63-star/ops-drift-gate@v0.1.3
         with:
           path: .
           manifest: ops.yaml
@@ -173,10 +202,10 @@ jobs:
 
 For maximum immutability, pin the reviewed release commit SHA instead of the version tag.
 
-From a checkout of source version `0.1.2`, the Action also accepts `hygiene` and `include_tests`:
+The two inputs added in `v0.1.2` are optional:
 
 ```yaml
-      - uses: ./
+      - uses: kylelloyd63-star/ops-drift-gate@v0.1.3
         with:
           path: .
           manifest: ops.yaml
@@ -188,12 +217,12 @@ From a checkout of source version `0.1.2`, the Action also accepts `hygiene` and
 
 Inputs:
 
-- `path` — repository path confined to `GITHUB_WORKSPACE`; links and junctions are rejected. Present in v0.1.1 and in this source.
-- `manifest` — optional path confined to the scan root. Blank discovers `ops.yaml`, `ops.yml`, or `ops.json`. Present in v0.1.1 and in this source.
-- `fail_on_undocumented` — fail for strong/corroborated providers with no manifest instance. Present in v0.1.1 and in this source.
-- `require_custody` — also fail when production-required documented instances lack owner, billing owner, transferability, or a recovery-procedure reference. Present in v0.1.1 and in this source.
-- `hygiene` — source 0.1.2 only. Also run the optional secret-pattern, personal-email, and absolute-local-path checks. Default `false`.
-- `include_tests` — source 0.1.2 only. Set to `true` or `false` to override the manifest. Leave it blank to use `scan.include_tests`.
+- `path` — repository path confined to `GITHUB_WORKSPACE`; links and junctions are rejected.
+- `manifest` — optional path confined to the scan root. Blank discovers `ops.yaml`, `ops.yml`, or `ops.json`.
+- `fail_on_undocumented` — fail for strong/corroborated providers with no manifest instance.
+- `require_custody` — also fail when production-required documented instances lack owner, billing owner, transferability, or a recovery-procedure reference.
+- `hygiene` — added in `v0.1.2`. Also run the optional secret-pattern, personal-email, and absolute-local-path checks. Default `false`.
+- `include_tests` — added in `v0.1.2`. Set to `true` or `false` to override the manifest. Leave it blank to use `scan.include_tests`.
 
 The Action uses the Node 24 JavaScript Action runtime.
 
@@ -217,7 +246,7 @@ All four Node dependency groups (runtime, development, peer, optional) remain st
 
 ## Completion, limits, and machine output
 
-Exit codes: `0` for a complete scan with enabled policies passing; `1` for path, manifest, I/O, encoding, resource, or incomplete-scan errors; `2` for a complete scan with blocking policy findings under `--ci`. Without `--ci`, policy findings remain visible and do not change the CLI exit code. `--json` emits schema v1 with `status`, `complete`, relative paths, findings, hygiene results, manifest-only inventory, active blocking findings, and warning codes. `tool.version` is the `version` field of this package's `package.json`. A finding's `confidence` is recalculated after scoped ignores; `activeConfidence` remains as a deprecated compatibility alias with the same value. Custody values and raw source lines are not echoed. Diagnostics do not include raw exceptions or stack traces.
+Exit codes: `0` for a complete scan with enabled policies passing; `1` for path, manifest, I/O, encoding, resource, or incomplete-scan errors; `2` for a complete scan with blocking policy findings under `--ci`. Without `--ci`, policy findings remain visible and do not change the CLI exit code. `--json` emits schema v1 with `status`, `complete`, relative paths, findings, hygiene results, manifest-only inventory, active blocking findings, and warning codes. Since 0.1.3 it also carries `unevaluated_candidates` and `summary.unevaluated_candidate_count`, and a warning can carry a repository-relative `path`, a manifest `line`, or, for a command-line mistake, a `message`. These fields are additions; nothing was removed or renamed. A command-line mistake has the code `USAGE_ERROR` and a scan path that does not exist has `SCAN_ROOT_NOT_FOUND`; both previously appeared as `SCAN_OR_CONFIGURATION_ERROR`. `tool.version` is the `version` field of this package's `package.json`. A finding's `confidence` is recalculated after scoped ignores; `activeConfidence` remains as a deprecated compatibility alias with the same value. Custody values and raw source lines are not echoed. Diagnostics do not include raw exceptions or stack traces.
 
 Default limits: 100,000 visited entries; 10,000 candidate files; 1 MiB per candidate; 256 MiB total candidate bytes; 64 path components; 20,000 evidence/variable-name records; one million ignore comparisons and 20,000 matched-ignore annotations; 30 seconds of scan traversal; manifest 256 KiB, 10,000 keys, depth 16, text fields 2,048 characters; path input 4,096 characters. Limits cause an explicit incomplete error, never a pass. The scan-time budget is checked between files and between pattern checks inside a file. It is cooperative and cannot preempt a blocking filesystem call or a single pattern match. Node API callers may lower traversal limits but cannot raise them.
 
@@ -247,6 +276,21 @@ Ops Drift Gate is intentionally conservative, but it is **not a secrets scanner*
 - absolute local paths: a Windows drive path with either slash when the first folder is at least two characters, a Unix or macOS home directory, and the root user's home directory, including an assignment with no space before the path. The Emscripten placeholder home directory and the GitHub-hosted runner home directory are ignored. A shell tilde is not treated as an absolute path. A root-relative `href` or `action`, and a Markdown link to a home or root route, are left out of this check. Lockfiles are not checked for these paths.
 
 These checks report the rule, repository-relative path, and line number. They do not copy the matched secret, address, or path into text or JSON output. They are not a secrets scanner and do not read files the sensitive-path policy already skips. With `--ci`, hygiene findings are blocking.
+
+## Troubleshooting
+
+Every error prints a code, the place it happened when there is one, and a one-line hint.
+
+| You see | What it means | What to do |
+|---|---|---|
+| `SYMLINK_OR_JUNCTION at <path>` | The scan found a symbolic link or junction. Links are rejected, never followed. A Python `.venv`, CocoaPods, and Flutter build folders contain them. | Scan a fresh checkout, or remove the folder named in the message. |
+| `SYMLINK_OR_JUNCTION (<your path>)` | The path you passed runs through a link. On macOS, `/tmp` and `/var` are links. | `cd` into the folder and scan `.`. |
+| `GIT_DIRECTORY_FILE_UNSUPPORTED` | The folder is a linked Git worktree or a submodule checkout. | Scan an ordinary clone. |
+| `INVALID_YAML_INDENTATION (ops.yaml line N)` | The manifest is not indented with two spaces per level, or contains a tab. | Fix the indentation on that line. |
+| `UNKNOWN_MANIFEST_FIELD (ops.yaml line N)` | The field is not part of the schema. | Remove it, or rename it with an `x-` prefix. |
+| `CANDIDATE_COUNT_LIMIT` or `ENTRY_COUNT_LIMIT` | The folder holds more files than one scan accepts, usually build output or installed dependencies. | Scan a fresh checkout. |
+| `npm warn EBADENGINE` | The installed Node is older than 24. | Install Node 24 or newer. |
+| The report says FAIL but the command succeeded | Without `--ci` the exit code stays `0`. | Add `--ci` where the gate should stop a build. |
 
 ## CLI
 
@@ -290,7 +334,13 @@ It focuses on **operational custody drift**: a codebase gains a production depen
 npm run check
 ```
 
-CI runs the full syntax/test check **and** exercises the repository as an actual local GitHub Action with `uses: ./`.
+CI runs the full syntax/test check on Linux, Windows, and macOS, **and** exercises the repository as an actual local GitHub Action with `uses: ./`.
+
+## Releases
+
+`.github/workflows/publish-npm.yml` is the release path. It runs only by manual dispatch on `main`, refuses a version that is already on npm, refuses a commit that the matching `v<version>` tag does not point at, and stages the package with npm trusted publishing so that a maintainer approves it with 2FA. Stable versions go to the `latest` dist-tag and prereleases to `next`.
+
+Check the provenance statement on the npm page of the version you install. Versions `0.1.2` and earlier and the `0.2.0-rc.0` preview were published without one.
 
 ## Roadmap
 
@@ -306,6 +356,7 @@ CI runs the full syntax/test check **and** exercises the repository as an actual
 
 ### v0.2
 
+- local report viewer and Markdown handoff brief (in the `0.2.0-rc.0` preview)
 - baseline/diff mode for PRs
 - baseline comparison of acknowledgements
 - additional ecosystems/providers

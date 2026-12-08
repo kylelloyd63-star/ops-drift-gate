@@ -2,7 +2,8 @@
 import { auditRepository } from "./audit.js";
 import { writeStarterManifest } from "./init.js";
 import { formatReport, machineReport } from "./report.js";
-import { SafetyError, safeError } from "./safety.js";
+import { describeDiagnostic } from "./hints.js";
+import { SafetyError, diagnostic, safeText } from "./safety.js";
 import { TOOL_VERSION } from "./version.js";
 
 function usage() {
@@ -24,6 +25,19 @@ init                write a starter ops.yaml from detected providers; refuses to
 `;
 }
 
+// A mistake in the command line itself. The message is fixed text plus the caller's own argument, escaped and shortened.
+class UsageError extends Error {}
+function shown(value) {
+  const text = safeText(String(value));
+  return text.length > 64 ? `${text.slice(0, 61)}...` : text;
+}
+const ROOT_CODES = new Set(["SCAN_ROOT_NOT_FOUND", "INVALID_SCAN_ROOT", "INVALID_PATH_INPUT", "SENSITIVE_SCAN_ROOT", "SYMLINK_OR_JUNCTION"]);
+function report(error, root) {
+  if (error instanceof UsageError) return [`ops-drift: ${error.message}`, "  Run `ops-drift --help` for usage."];
+  const detail = diagnostic(error);
+  return describeDiagnostic(detail, "ops-drift", !detail.path && root !== undefined && ROOT_CODES.has(detail.code) ? shown(root) : undefined);
+}
+
 function parseArgs(argv) {
   if (argv[0] === "init") return parseInitArgs(argv.slice(1));
   let root = ".", rootSet = false, ci = false, json = false, manifest, requireCustody = false, hygiene = false, includeTests = false;
@@ -36,10 +50,10 @@ function parseArgs(argv) {
     else if (arg === "--require-custody") requireCustody = true;
     else if (arg === "--hygiene") hygiene = true;
     else if (arg === "--include-tests") includeTests = true;
-    else if (arg === "--manifest") { manifest = argv[++i]; if (!manifest) throw new Error("--manifest requires a path"); }
-    else if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
+    else if (arg === "--manifest") { manifest = argv[++i]; if (!manifest || manifest.startsWith("--")) throw new UsageError("--manifest requires a path, for example --manifest ops.yaml"); }
+    else if (arg.startsWith("-")) throw new UsageError(`Unknown option: ${shown(arg)}`);
     else if (!rootSet) { root = arg; rootSet = true; }
-    else throw new Error(`Unexpected argument: ${arg}`);
+    else throw new UsageError(`Unexpected extra argument: ${shown(arg)}. Only one path is accepted.`);
   }
   return { root, ci, json, manifest, requireCustody, hygiene, includeTests };
 }
@@ -49,9 +63,9 @@ function parseInitArgs(argv) {
   for (const arg of argv) {
     if (arg === "--help" || arg === "-h") return "help";
     if (arg === "--include-tests") includeTests = true;
-    else if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
+    else if (arg.startsWith("-")) throw new UsageError(`Unknown option for init: ${shown(arg)}`);
     else if (!rootSet) { root = arg; rootSet = true; }
-    else throw new Error(`Unexpected argument: ${arg}`);
+    else throw new UsageError(`Unexpected extra argument: ${shown(arg)}. Only one path is accepted.`);
   }
   return { command: "init", root, includeTests };
 }
@@ -62,13 +76,14 @@ function writtenPath(root) {
   return `${normalized}/ops.yaml`;
 }
 
-function initError(error) {
-  if (error instanceof SafetyError && error.code === "MANIFEST_ALREADY_EXISTS") return "a custody manifest already exists; init will not overwrite it";
-  return safeError(error);
+function initError(error, root) {
+  if (error instanceof SafetyError && error.code === "MANIFEST_ALREADY_EXISTS") return ["ops-drift: a custody manifest already exists; init will not overwrite it"];
+  return report(error, root);
 }
 
+let parsed;
 try {
-  const args = parseArgs(process.argv.slice(2));
+  const args = parsed = parseArgs(process.argv.slice(2));
   if (args === "help") console.log(usage());
   else if (args === "version") console.log(TOOL_VERSION);
   else if (args.command === "init") {
@@ -79,7 +94,7 @@ try {
       if (written.weak.length) console.log(`Informational signals were not added: ${written.weak.join(", ")}.`);
       console.log("Fill in owner, billing owner, transferability, and recovery procedure.");
     } catch (error) {
-      console.error(`ops-drift: ${initError(error)}`);
+      for (const line of initError(error, args.root)) console.error(line);
       process.exitCode = 1;
     }
   }
@@ -90,7 +105,7 @@ try {
     else if (args.ci && result.blocking.length) process.exitCode = 2;
   }
 } catch (error) {
-  if (process.argv.includes("--json")) console.log(JSON.stringify({ schema_version: 1, tool: { name: "ops-drift-gate", version: TOOL_VERSION }, execution_model: "stable-working-tree", status: "error", complete: false, manifest: { path: null, version: null, require_custody: process.argv.includes("--require-custody") }, summary: {}, findings: [], manifest_only: [], blocking: [], warnings: [{ code: safeError(error) }] }));
-  else console.error(`ops-drift: ${safeError(error)}`);
+  if (process.argv.includes("--json")) console.log(JSON.stringify({ schema_version: 1, tool: { name: "ops-drift-gate", version: TOOL_VERSION }, execution_model: "stable-working-tree", status: "error", complete: false, manifest: { path: null, version: null, require_custody: process.argv.includes("--require-custody") }, summary: {}, findings: [], manifest_only: [], blocking: [], warnings: [error instanceof UsageError ? { code: "USAGE_ERROR", message: error.message } : diagnostic(error)] }));
+  else for (const line of report(error, parsed && typeof parsed === "object" ? parsed.root : undefined)) console.error(line);
   process.exitCode = 1;
 }
