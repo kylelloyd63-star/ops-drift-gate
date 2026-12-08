@@ -14,6 +14,7 @@ No new blocking detectors. A repository that passed with 0.1.2 passes with 0.1.3
 - The README manifest example is valid standard YAML, and the two-space indentation rule is documented. The README lists every supported provider and says what a PASS does and does not cover.
 - The npm publish workflow sends stable versions to `latest` and prereleases to `next`, refuses a version that is already published, and refuses a commit that the matching version tag does not point at.
 - Tests resolve the temp folder before use, so the suite runs where the temp folder sits behind a symbolic link, as on macOS. CI adds macOS.
+- The copyright holder is Dripstatic Studios LLC, and the package and GitHub Action author strings match.
 - Not listed under 0.1.2 at the time: since 0.1.2, hyphen- or underscore-prefixed secret and credential data files such as `secrets-prod.json` are skipped without being read.
 
 ## 0.1.2
