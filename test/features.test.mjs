@@ -102,7 +102,7 @@ test("init does not create a manifest when scanning fails", () => temp((root, wr
 test("a missing manifest tells the operator to run init", () => temp((root, write) => {
   write("package.json", '{"dependencies":{"resend":"*"}}');
   assert.match(formatReport(auditRepository(root)), /No custody manifest found\. Run `ops-drift init`/);
-  const quiet = fs.mkdtempSync(path.join(os.tmpdir(), "ops-empty-"));
+  const quiet = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-empty-")));
   try { assert.equal(formatReport(auditRepository(quiet)).includes("ops-drift init"), false); }
   finally { fs.rmSync(quiet, { recursive: true, force: true }); }
 }));
@@ -259,9 +259,9 @@ test("this repository has no blocking findings and no personal gmail address", (
   const report = JSON.parse(cliRun.stdout);
   const packageJson = JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8"));
   assert.equal(report.tool.version, packageJson.version);
-  assert.equal(report.tool.version, "0.1.2");
+  assert.equal(report.tool.version, "0.1.3");
   assert.deepEqual(report.blocking, []);
-  assert.equal(packageJson.author, "Dripstatic Studios <hello@dripstaticstudios.com>");
+  assert.equal(packageJson.author, "Dripstatic Studios LLC <kyle@dripstaticstudios.com>");
   const refused = spawnSync(process.execPath, [cli, "init", repo], { encoding: "utf8" });
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /will not overwrite/);

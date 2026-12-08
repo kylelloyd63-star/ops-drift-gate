@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ops-package-"));
+const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-package-")));
 const runtime = process.env.npm_execpath;
 if (!runtime) throw new Error("Run package-check through npm or pnpm.");
 const pnpm = /pnpm/i.test(runtime);

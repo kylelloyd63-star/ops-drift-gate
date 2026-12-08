@@ -1,3 +1,4 @@
+import { hintFor } from "./hints.js";
 import { safeText } from "./safety.js";
 import { TOOL_VERSION } from "./version.js";
 export function formatReport(result) {
@@ -31,6 +32,13 @@ export function formatReport(result) {
   }
 
   lines.push("", `Environment variable names referenced: ${result.scan.envVars.length}`, `Sensitive files skipped without reading contents: ${result.scan.skippedSensitiveFiles.length}`);
+  const candidates = result.unevaluatedCandidates ?? [];
+  lines.push(`Unevaluated candidates: ${candidates.length}`);
+  if (candidates.length) {
+    lines.push("  Credential-shaped environment variable names that no provider rule covers. Informational; they never change the gate.");
+    for (const item of candidates.slice(0, 10)) lines.push(`    ${safeText(item.name)} — ${safeText(item.path)}${item.line ? `:${item.line}` : ""}`);
+    if (candidates.length > 10) lines.push(`    +${candidates.length - 10} more (see --json)`);
+  }
   if (result.scan.notes?.length) {
     lines.push("", "Non-UTF-8 hygiene files skipped:");
     for (const note of result.scan.notes) lines.push(`- ${safeText(note.path)} (${note.code})`);
@@ -43,12 +51,22 @@ export function formatReport(result) {
       lines.push(`! ${label} — ${safeText(item.path)}${item.line ? `:${item.line}` : ""}`);
     }
   }
-  if (!result.complete) lines.push(`Gate status: ERROR — incomplete scan (${result.scan.warnings.map(w => w.code).join(", ")})`);
+  if (!result.complete) {
+    lines.push(`Gate status: ERROR — incomplete scan (${result.scan.warnings.map(w => w.code).join(", ")})`);
+    for (const warning of result.scan.warnings) {
+      if (warning.path && warning.path !== ".") lines.push(`  ${warning.code} at ${safeText(warning.path)}`);
+      const hint = hintFor(warning.code);
+      if (hint) lines.push(`  ${hint}`);
+    }
+  }
   else if (result.blocking.length) {
     lines.push(`Gate status: FAIL — ${result.blocking.length} blocking issue(s)`);
     if (!result.manifestPath && result.undocumented.length) lines.push("No custody manifest found. Run `ops-drift init` to write a starter ops.yaml.");
   }
-  else lines.push("Gate status: PASS");
+  else {
+    lines.push("Gate status: PASS");
+    if (candidates.length) lines.push(`PASS covers the providers this version knows. Review the ${candidates.length} unevaluated candidate(s) listed above yourself.`);
+  }
   return lines.join("\n");
 }
 
@@ -56,10 +74,11 @@ export function machineReport(result) {
   return {
     schema_version: 1, tool: { name: "ops-drift-gate", version: TOOL_VERSION }, execution_model: "stable-working-tree", status: result.status, complete: result.complete,
     manifest: { path: result.manifestPath, version: result.manifestVersion, require_custody: result.requireCustody },
-    summary: { scanned_files: result.scan.scannedFiles, candidate_bytes: result.scan.candidateBytes, undocumented_count: result.undocumented.length, unknown_custody_count: result.unknownCustody.length, skipped_sensitive_files: result.scan.skippedSensitiveFiles.length, include_tests: Boolean(result.includeTests), hygiene_enabled: Boolean(result.hygieneEnabled), hygiene_count: result.scan.hygiene?.length ?? 0 },
+    summary: { scanned_files: result.scan.scannedFiles, candidate_bytes: result.scan.candidateBytes, undocumented_count: result.undocumented.length, unknown_custody_count: result.unknownCustody.length, skipped_sensitive_files: result.scan.skippedSensitiveFiles.length, include_tests: Boolean(result.includeTests), hygiene_enabled: Boolean(result.hygieneEnabled), hygiene_count: result.scan.hygiene?.length ?? 0, unevaluated_candidate_count: result.unevaluatedCandidates?.length ?? 0 },
     findings: result.items.map(item => ({ ...item.finding, documented: item.documented, ignored: item.ignored, informational_only: item.informationalOnly, instances: item.instances.map(x => ({ id: x.id, missing_custody: x.custodyUnknowns })) })),
     hygiene: result.scan.hygiene ?? [],
     notes: result.scan.notes ?? [],
+    unevaluated_candidates: result.unevaluatedCandidates ?? [],
     manifest_only: result.manifestOnly, blocking: result.blocking, warnings: result.scan.warnings
   };
 }
