@@ -9,6 +9,7 @@ No new blocking detectors. A repository that passed with 0.1.2 passes with 0.1.3
 - An incomplete scan names the offending path in the text report, for example `SYMLINK_OR_JUNCTION at .venv/lib64`, and adds a one-line hint. Links are still rejected and never followed.
 - Manifest errors name the file and the line, for YAML and JSON manifests: `INVALID_YAML_INDENTATION (ops.yaml line 7)`.
 - Reports list unevaluated candidates: credential-shaped environment variable names that no provider rule covers. They are informational, never change the status or the exit code, and report names only. A PASS with candidates says that it covers known providers only.
+- Unevaluated candidate locations are deterministic: when a name appears in several files, the report names the first occurrence in path order, on every platform.
 - `--json` adds `unevaluated_candidates` and `summary.unevaluated_candidate_count`. A warning can carry `path`, `line`, or `message`. Nothing was removed or renamed. A command-line mistake has the code `USAGE_ERROR`.
 - The README manifest example is valid standard YAML, and the two-space indentation rule is documented. The README lists every supported provider and says what a PASS does and does not cover.
 - The npm publish workflow sends stable versions to `latest` and prereleases to `next`, refuses a version that is already published, and refuses a commit that the matching version tag does not point at.
