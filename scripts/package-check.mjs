@@ -44,5 +44,9 @@ try {
   assert.equal(cli.status, 2); assert.equal(report.status, "fail"); assert.equal(report.tool.version, version);
   const action = run(process.execPath, [path.join(installed, "action.js")], { env: { ...process.env, GITHUB_WORKSPACE: target, INPUT_PATH: ".", INPUT_MANIFEST: "", INPUT_FAIL_ON_UNDOCUMENTED: "false", INPUT_REQUIRE_CUSTODY: "false", GITHUB_OUTPUT: path.join(scratch, "output"), GITHUB_STEP_SUMMARY: path.join(scratch, "summary") } });
   assert.match(action, /Gate status: PASS/);
+  // Release jobs retain the exact bytes exercised by the offline install.
+  if (process.argv[2] === "--save-to") {
+    fs.copyFileSync(archive, path.join(process.argv[3], path.basename(archive)), fs.constants.COPYFILE_EXCL);
+  }
   console.log(JSON.stringify({ sha256, files, packed_cli: "pass", packed_action: "pass", offline_install: "pass", line_endings: "lf", runtime: process.version }));
 } finally { fs.rmSync(scratch, { recursive: true, force: true }); }

@@ -7,39 +7,57 @@ permissions:
   contents: read
   id-token: write
 
+concurrency: publish-npm
+
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
+          node-version: 24.22.3
           package-manager-cache: false
       - name: Verify release candidate
         run: |
           npm run check
-          npm run package-check
-      - name: Refuse a repeated version or an untagged commit
+          npm run package-check -- --save-to "$RUNNER_TEMP"
+      - name: Require an unpublished version at the tagged commit
+        run: node --use-env-proxy scripts/release-check.mjs --npm
+      - name: Stage the tested archive for maintainer approval
+        shell: bash
         run: |
+          set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          if [ -n "$(npm view "ops-drift-gate@$version" version 2>/dev/null)" ]; then
-            echo "ops-drift-gate@$version is already on npm"; exit 1
-          fi
-          tagged=$(git ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
-          if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
-            echo "Tag v$version must exist and point at the commit being published"; exit 1
-          fi
-      - name: Check npm supports staged publishing
-        run: |
-          npm --version
-          node -e "const v=require('child_process').execFileSync('npm',['--version'],{encoding:'utf8'}).trim().split('.').map(Number); if(v[0] < 11 || (v[0] === 11 && v[1] < 15)) { console.error('npm 11.15.0+ required for staged publishing'); process.exit(1) }"
-      - name: Stage package for 2FA approval
-        run: |
           tag=$(node -p "require('./package.json').version.includes('-') ? 'next' : 'latest'")
-          npm stage publish --access public --tag "$tag"
+          archive="$RUNNER_TEMP/ops-drift-gate-$version.tgz"
+          sha256sum "$archive"
+          npm --version
+          node -e 'const [major, minor] = process.argv[1].split(".").map(Number); if (!(major > 11 || major === 11 && minor >= 15)) throw Error("npm 11.15+ required")' "$(npm --version)"
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo "::error::Missing GitHub OIDC permission"
+            exit 1
+          fi
+          # Keep detailed OIDC request data private. Surface only fixed categories and npm codes.
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          if ! npm stage publish --access public --tag "$tag" "$archive" --loglevel=verbose >"$log" 2>&1; then
+            code=$(sed -nE 's/^npm error code ([A-Z0-9_]+)$/\1/p' "$log" | head -1)
+            reason="npm staging failed"
+            if grep -q 'Failed token exchange' "$log"; then
+              reason="npm rejected the GitHub OIDC exchange. Check the trusted publisher repository, workflow and environment"
+            elif grep -q 'Successfully retrieved and set token' "$log"; then
+              reason="OIDC exchange succeeded. Check stage publishing permission and pending stages"
+            elif grep -q 'Failed to fetch id_token' "$log"; then
+              reason="GitHub failed to issue an OIDC token"
+            fi
+            echo "::error::${code:-UNKNOWN} for ops-drift-gate@$version. $reason"
+            exit 1
+          fi
+          echo "::notice::ops-drift-gate@$version staged for $tag. Maintainer approval with 2FA is required."
