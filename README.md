@@ -1,32 +1,82 @@
 # Ops Drift Gate
 
-**Git tracks code. Ops Drift Gate tracks the operational dependencies that code alone does not transfer.**
+**You inherited the code. Who can recover the production Stripe account?**
 
-AI-assisted apps can accumulate hosting, databases, payments, email, DNS, OAuth, scheduled jobs, CI/CD, API accounts, environment variables, and billing relationships faster than anyone documents them. A repository can be perfectly clonable and still be impossible to take over safely.
+Ops Drift Gate checks a repository for signs of external services and compares them with a file your team maintains. When a pull request adds a payment processor, hosting provider, or email service, CI can flag the change until someone records who owns it, who pays, and how to recover access.
 
-Ops Drift Gate is a deterministic scanner that answers:
+[GitHub Action](#github-action) · [Report viewer](#try-the-02-preview) · [Supported providers](#what-it-detects) · [Example manifest](#the-custody-manifest) · [Troubleshooting](#troubleshooting)
 
-1. **What external operational dependencies does this repository appear to use?**
-2. **Which detected providers have human-maintained service instances in the custody manifest (`ops.yaml`, `ops.yml`, or `ops.json`)?**
-3. **Optionally: are production-required instances missing critical custody information?**
+## Quick start
 
-It never guesses account ownership. Machine-detected evidence and human-confirmed custody facts remain separate.
+With **Node.js 24+**, run this in a fresh checkout of your project before running its scripts or starting any file watchers.
 
-## Status
+```bash
+npx --yes ops-drift-gate@0.1.2 .
+```
 
-The [stable npm package](https://www.npmjs.com/package/ops-drift-gate/v/0.1.3) is `0.1.3` (`latest`), and the GitHub Action tag is `v0.1.3`. The [npm preview](https://www.npmjs.com/package/ops-drift-gate/v/0.2.0-rc.0) is `0.2.0-rc.0` (`next`).
+The first scan is read-only. After npm downloads the tool, scanning works offline with zero runtime dependencies. It needs no provider credentials, runs no project code, and sends no telemetry. See [supported execution and limits](docs/execution-model.md).
 
-v0.1.3 makes the tool easier to use and adds no blocking detectors. Errors say what went wrong and where, manifest errors name the file and line, and every report lists credential-shaped environment variable names that no provider rule covers. See the [changelog](CHANGELOG.md).
+**Want to try a sample first?** From a checkout of Ops Drift Gate, run `npm run demo`. It walks through the Stripe example below in a temporary directory and cleans up afterward. No install step is needed.
 
-**Upgrading from 0.1.1.** Version 0.1.2 added blocking detectors. A form action, a form script source, a hosting file, a package-registry publish step, or a custom-domain key in a known hosting config can fail a repository that previously passed, until that provider is recorded in `ops.yaml`. A bare hostname in `.js`, `.html`, or `.py` stays informational and does not fail the gate by itself.
+For example, a project with `stripe` in `package.json` and no custody manifest produces this finding.
 
-The core has zero runtime dependencies and requires Node 24+.
+```text
+! Stripe [payments] (strong) — undocumented
+    package.json — package dependency matching stripe
+```
 
-Run in an isolated stable checkout, before executing target code and with no concurrent writer. See [supported execution and limits](docs/execution-model.md). A complete result does not establish filesystem isolation.
+The scanner can point to Stripe in the code. Only your team can confirm which accounts you use and who controls them.
+
+### Turn a finding into a handoff
+
+When the report suggests `ops-drift init`, use the command below to create a starter `ops.yaml` from strong and corroborated findings. Skip this step if you already have `ops.yaml`, `ops.yml`, or `ops.json`. The command refuses to overwrite an existing manifest.
+
+```bash
+npx --yes ops-drift-gate@0.1.2 init .
+```
+
+Replace each placeholder with the service's purpose, production status, owner, billing owner, transferability, and a reference to a protected recovery procedure. Keep credentials and recovery codes out of Git. See the [Stripe example](#the-custody-manifest).
+
+```bash
+npx --yes ops-drift-gate@0.1.2 . --ci --require-custody
+```
+
+| What changed in the Stripe example | `--ci` | `--ci --require-custody` |
+| --- | --- | --- |
+| Stripe is in the code only | FAIL | FAIL |
+| `init` recorded Stripe with empty custody fields | PASS | FAIL |
+| The team filled in the production account's custody fields | PASS | PASS |
+
+Without `--ci`, a complete scan exits `0` even if the report says FAIL. With `--ci`, blocking findings exit `2`. An error or incomplete scan exits `1` in either mode. Use `--json` for automation.
+
+### Choose a version
+
+| Channel | What you get |
+| --- | --- |
+| [npm CLI 0.1.2](https://www.npmjs.com/package/ops-drift-gate/v/0.1.2) | The commands above, including `init`, JSON output and strict custody checks |
+| [GitHub Action v0.1.3](https://github.com/kylelloyd63-star/ops-drift-gate/tree/v0.1.3) | The same gates, plus clearer diagnostics and a list of [unevaluated candidates](#unevaluated-candidates) |
+| [npm preview 0.2.0-rc.0](https://www.npmjs.com/package/ops-drift-gate/v/0.2.0-rc.0) | A [local report viewer](#try-the-02-preview) built before the 0.1.3 diagnostics |
+
+The GitHub Action and npm CLI ship separately. Run `npm view ops-drift-gate dist-tags` to check the current npm channels. To run the source in this repository, use `node src/cli.js .`. See the [changelog](CHANGELOG.md) for upgrade notes.
+
+## Try the 0.2 preview
+
+The preview runs a local report viewer. In the built-in sample below, Stripe has an owner and a billing contact, but the recovery procedure is missing.
+
+![The preview lists four sample services. The selected Stripe account has an incomplete custody record because the recovery procedure is missing.](https://raw.githubusercontent.com/kylelloyd63-star/ops-drift-gate/main/docs/viewer-preview.png)
+
+To review your own project, save the report **outside** the checkout and start the viewer.
+
+```bash
+npx --yes ops-drift-gate@0.2.0-rc.0 . --json > ../ops-drift-report.json
+npx --yes ops-drift-gate@0.2.0-rc.0 --view
+```
+
+Open the printed URL and select **Review JSON report**. Load `ops-drift-report.json`, then choose **Download handoff brief** to export Markdown. Review the brief before sharing it. Repository-relative paths can reveal project details.
 
 ## What it detects
 
-Ops Drift Gate knows these providers and no others:
+The scanner looks for evidence of these providers and operational dependencies.
 
 - **Hosting:** Vercel, Netlify, GitHub Pages, Cloudflare Pages
 - **Backend, data, and cloud:** Supabase, Firebase, AWS, Cloudflare
@@ -36,62 +86,11 @@ Ops Drift Gate knows these providers and no others:
 - **Automation and release:** GitHub Actions, scheduled jobs, the npm registry, PyPI
 - **DNS:** custom domains
 
-**A PASS means no undocumented provider from this list was found. It does not mean the repository has no other external dependencies.** A project built on a provider that is not listed passes cleanly. The [unevaluated candidates](#unevaluated-candidates) in every report are there to make that gap visible.
-
-## Quick start
-
-With Node 24 or newer, open a terminal in the repository you want to check and run:
-
-```bash
-npx --yes ops-drift-gate@0.1.3 .
-```
-
-The report lists the services your code appears to use and marks the ones missing from your custody manifest. Write a starter manifest from what the scanner found. `init` never overwrites `ops.yaml`, `ops.yml`, or `ops.json`:
-
-```bash
-npx --yes ops-drift-gate@0.1.3 init .
-```
-
-Fill in the owner, billing owner, transferability, and recovery procedure for each service. Then gate undocumented providers in CI:
-
-```bash
-npx --yes ops-drift-gate@0.1.3 . --ci
-```
-
-Also require complete custody for production-required service instances:
-
-```bash
-npx --yes ops-drift-gate@0.1.3 . --ci --require-custody
-```
-
-Without `--ci` the exit code stays `0` even when the report says FAIL, so a first scan never breaks anything.
-
-### From a source checkout
-
-```bash
-node src/cli.js .
-```
-
-### Try the 0.2 preview
-
-The `next` preview adds a local report viewer. It was published before 0.1.3 and does not yet include the 0.1.3 diagnostics.
-
-```bash
-npx --yes ops-drift-gate@0.2.0-rc.0 .
-```
-
-To use the viewer, save a JSON report beside the repository, then start the viewer. These commands work in Bash, Command Prompt, and PowerShell 7:
-
-```bash
-npx --yes ops-drift-gate@0.2.0-rc.0 . --json > ../ops-drift-report.json
-npx --yes ops-drift-gate@0.2.0-rc.0 --view
-```
-
-Open the URL the second command prints and load `ops-drift-report.json` in the viewer.
+**A PASS applies only to the enabled checks and the files in scope.** Unknown providers can go undetected. Weak evidence alone stays informational, and a team can explicitly ignore findings with a reason. Review the [confidence model](#confidence-model) before enforcing a gate.
 
 ## The custody manifest
 
-Service keys are **instance IDs**, not provider names. That means one repository can document multiple Stripe accounts, AWS accounts, Vercel projects, environments, or other instances without changing the schema later.
+Each service key identifies **one instance**. Use the `provider` field to connect that instance to a scanner finding. For example, separate production and test accounts can share the provider ID `stripe`.
 
 ```yaml
 version: 1
@@ -119,7 +118,7 @@ services:
 
 The v0.1 parser deliberately supports a small mapping-only YAML subset: nested key/value mappings, strings, booleans, numbers, and nulls. No arrays, anchors, tags, or executable YAML features.
 
-Indent with exactly two spaces per level. Tabs and other widths are rejected. Put a value in double quotes when it contains a colon followed by a space, as the recovery procedures above do, so that other YAML tools read the file the same way. When the manifest is invalid, the error names the file and the line, for example `INVALID_YAML_INDENTATION (ops.yaml line 7)`.
+Indent with exactly two spaces per level. Tabs and other widths are rejected. Put a value in double quotes when it contains a colon followed by a space, as the recovery procedures above do, so that other YAML tools read the file the same way. Starting with 0.1.3, manifest errors include locations such as `INVALID_YAML_INDENTATION (ops.yaml line 7)`.
 
 Test and fixture paths are skipped unless the manifest opts in:
 
@@ -158,7 +157,7 @@ Weak findings are reported but do **not** fail the undocumented-provider gate un
 
 ## Unevaluated candidates
 
-The scanner collects environment variable **names** from source, workflow files, and the three env templates. A name that looks like a credential or a service endpoint (it contains a part such as `KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `DSN`, `URL`, `URI`, `ENDPOINT`, `WEBHOOK`, `CREDENTIALS`, `CLIENT_ID`, or `API`) and that no provider rule covers is listed as an unevaluated candidate:
+The scanner collects environment variable **names** from source, workflow files, and the three env templates. Starting with 0.1.3, it lists names that look like credentials or service endpoints and have no matching provider rule. These include names with parts such as `KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `DSN`, `URL`, `URI`, `ENDPOINT`, `WEBHOOK`, `CREDENTIALS`, `CLIENT_ID`, or `API`.
 
 ```text
 Unevaluated candidates: 2
@@ -173,7 +172,7 @@ Candidates are informational. They never create provider evidence and never chan
 
 ## GitHub Action
 
-Tags `v0.1.2` and later accept six inputs: `path`, `manifest`, `fail_on_undocumented`, `require_custody`, `hygiene`, and `include_tests`. The older `v0.1.1` tag accepts only the first four.
+Start with a report on each pull request. Save this as `.github/workflows/ops-drift.yml`. It uses read-only permissions and runs in a separate job before any project scripts. The report appears in the job summary. Scan errors still fail the job.
 
 ```yaml
 name: Operational custody check
@@ -195,27 +194,15 @@ jobs:
       - uses: kylelloyd63-star/ops-drift-gate@v0.1.3
         with:
           path: .
-          manifest: ops.yaml
-          fail_on_undocumented: true
-          require_custody: true
+          fail_on_undocumented: false
+          require_custody: false
 ```
 
-For maximum immutability, pin the reviewed release commit SHA instead of the version tag.
+**Adding the workflow introduces a dependency on GitHub Actions itself.** Add the workflow before running `init`, or add a service with `provider: github-actions` to your existing manifest. You can see how this project records it in [ops.yaml](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/ops.yaml).
 
-The two inputs added in `v0.1.2` are optional:
+To enforce coverage, change `fail_on_undocumented` to `true`. Once your team has reviewed ownership and recovery details, also set `require_custody` to `true`. To pin the Action immutably, replace the version tag with the full commit SHA you reviewed.
 
-```yaml
-      - uses: kylelloyd63-star/ops-drift-gate@v0.1.3
-        with:
-          path: .
-          manifest: ops.yaml
-          fail_on_undocumented: true
-          require_custody: true
-          hygiene: false
-          include_tests: ""
-```
-
-Inputs:
+### Action inputs
 
 - `path` — repository path confined to `GITHUB_WORKSPACE`; links and junctions are rejected.
 - `manifest` — optional path confined to the scan root. Blank discovers `ops.yaml`, `ops.yml`, or `ops.json`.
@@ -226,7 +213,7 @@ Inputs:
 
 The Action uses the Node 24 JavaScript Action runtime.
 
-Action booleans accept exactly `true` or `false`. Outputs are fixed numeric counts, `complete`, and `status` (`pass`, `fail`, or `error`). Incomplete scanning is an error even when the undocumented-provider gate is disabled. The scanner needs no write permissions, provider credentials, or outbound network.
+Action booleans accept exactly `true` or `false`. Outputs include `complete`, `status` (`pass`, `fail`, or `error`), `undocumented_count`, and `unknown_custody_count`. The last count stays zero when `require_custody` is disabled. Incomplete scanning is an error even when the undocumented-provider gate is disabled. The scanner needs no write permissions, provider credentials, or outbound network.
 
 ## Evidence model
 
@@ -279,7 +266,7 @@ These checks report the rule, repository-relative path, and line number. They do
 
 ## Troubleshooting
 
-Every error prints a code, the place it happened when there is one, and a one-line hint.
+The source and Action at v0.1.3 include location hints. The npm CLI at 0.1.2 reports fewer details. Use `--json` and inspect `blocking` to identify every failing instance, including services listed only in your manifest.
 
 | You see | What it means | What to do |
 |---|---|---|
@@ -310,11 +297,9 @@ ops-drift init [path] [--include-tests]
 init                write a starter ops.yaml; refuses to overwrite an existing manifest
 ```
 
-## What this is not
+## Scope
 
-Ops Drift Gate is not a vulnerability scanner, SBOM replacement, cloud inventory platform, or AI code reviewer. Optional `--hygiene` checks are narrow pattern checks, not a secrets scanner.
-
-It focuses on **operational custody drift**: a codebase gains a production dependency, but the durable record of who controls it, pays for it, transfers it, or recovers it does not keep up.
+**Operational custody drift** happens when a project gains a dependency and the handoff record falls behind. Ops Drift Gate checks that record against evidence in a checkout. Keep using dedicated tools for secret detection, vulnerability scanning, software bills of materials, and live cloud inventory.
 
 ## Design principles
 
@@ -330,13 +315,23 @@ It focuses on **operational custody drift**: a codebase gains a production depen
 
 ## Development
 
+From a checkout of Ops Drift Gate, use Node.js 24+, Git, npm and tar.
+
 ```bash
+npm ci
 npm run check
+npm run package-check
 ```
+
+The package check installs a local tarball offline and exercises the CLI, imports and Action. Before sharing installation instructions, run `npm run distribution-check` to check the README versions against the public npm registry and GitHub tags. A separate GitHub workflow runs that network check when installation examples change.
+
+[Contribute a change](CONTRIBUTING.md) · [Report a bug or request a provider](https://github.com/kylelloyd63-star/ops-drift-gate/issues/new/choose) · [Report a security issue privately](SECURITY.md#reporting)
 
 CI runs the full syntax/test check on Linux, Windows, and macOS, **and** exercises the repository as an actual local GitHub Action with `uses: ./`.
 
 ## Releases
+
+**Upgrading from 0.1.1.** Version 0.1.2 added blocking detectors for form integrations, hosting files, package publishing and custom domains. Review new findings before enabling enforcement.
 
 `.github/workflows/publish-npm.yml` is the release path. It runs only by manual dispatch on `main`, refuses a version that is already on npm, refuses a commit that the matching `v<version>` tag does not point at, and stages the package with npm trusted publishing so that a maintainer approves it with 2FA. Stable versions go to the `latest` dist-tag and prereleases to `next`.
 

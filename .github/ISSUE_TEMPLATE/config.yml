@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security concern privately
+    url: https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/SECURITY.md#reporting
+    about: Follow the email instructions in SECURITY.md to keep sensitive details out of public issues.

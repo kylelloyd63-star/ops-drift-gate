@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- The quick start distinguishes published npm versions from GitHub Action tags. CI checks that both are available before recommending them.
+- Run `npm run demo` in a source checkout to see how a missing service, a starter manifest and a completed handoff affect strict CI.
+- The suggested `init` command preserves `--include-tests` when those paths supplied the findings.
+- The CLI and Action summary identify missing custody fields for every blocking instance, including ignored providers and services found only in the manifest. Undocumented findings show the provider ID to use in an existing manifest. The JSON schema, policies and exit codes are unchanged.
+
 ## 0.1.3
 
 No new blocking detectors. A repository that passed with 0.1.2 passes with 0.1.3, and exit codes are unchanged.

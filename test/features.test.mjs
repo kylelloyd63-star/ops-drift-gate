@@ -259,7 +259,7 @@ test("this repository has no blocking findings and no personal gmail address", (
   const report = JSON.parse(cliRun.stdout);
   const packageJson = JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8"));
   assert.equal(report.tool.version, packageJson.version);
-  assert.equal(report.tool.version, "0.1.3");
+  assert.equal(report.tool.version, "0.1.4");
   assert.deepEqual(report.blocking, []);
   assert.equal(packageJson.author, "Dripstatic Studios LLC <kyle@dripstaticstudios.com>");
   const refused = spawnSync(process.execPath, [cli, "init", repo], { encoding: "utf8" });
