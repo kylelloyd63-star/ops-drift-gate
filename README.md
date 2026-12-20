@@ -54,10 +54,10 @@ Without `--ci`, a complete scan exits `0` even if the report says FAIL. With `--
 | Channel | What you get |
 | --- | --- |
 | [npm CLI 0.1.2](https://www.npmjs.com/package/ops-drift-gate/v/0.1.2) | The commands above, including `init`, JSON output and strict custody checks |
-| [GitHub Action v0.1.3](https://github.com/kylelloyd63-star/ops-drift-gate/tree/v0.1.3) | The same gates, plus clearer diagnostics and a list of [unevaluated candidates](#unevaluated-candidates) |
+| [GitHub Action v0.1.4](https://github.com/kylelloyd63-star/ops-drift-gate/tree/v0.1.4) | The same gates, missing fields for every blocking account, and a list of [unevaluated candidates](#unevaluated-candidates) |
 | [npm preview 0.2.0-rc.0](https://www.npmjs.com/package/ops-drift-gate/v/0.2.0-rc.0) | A [local report viewer](#try-the-02-preview) built before the 0.1.3 diagnostics |
 
-The GitHub Action and npm CLI ship separately. Run `npm view ops-drift-gate dist-tags` to check the current npm channels. To run the source in this repository, use `node src/cli.js .`. See the [changelog](CHANGELOG.md) for upgrade notes.
+The GitHub Action and npm CLI ship separately. For the newest GitHub build and installation instructions, see the [latest release](https://github.com/kylelloyd63-star/ops-drift-gate/releases/latest). Run `npm view ops-drift-gate dist-tags` to check the current npm channels. To run the source in this repository, use `node src/cli.js .`. See the [changelog](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/CHANGELOG.md) for upgrade notes.
 
 ## Try the 0.2 preview
 
@@ -191,7 +191,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: kylelloyd63-star/ops-drift-gate@v0.1.3
+      - uses: kylelloyd63-star/ops-drift-gate@v0.1.4
         with:
           path: .
           fail_on_undocumented: false
@@ -266,7 +266,7 @@ These checks report the rule, repository-relative path, and line number. They do
 
 ## Troubleshooting
 
-The source and Action at v0.1.3 include location hints. The npm CLI at 0.1.2 reports fewer details. Use `--json` and inspect `blocking` to identify every failing instance, including services listed only in your manifest.
+The source and Action at v0.1.4 include location hints and identify each blocking account. The npm CLI at 0.1.2 reports fewer details. Use `--json` and inspect `blocking` to identify every failing instance, including services listed only in your manifest.
 
 | You see | What it means | What to do |
 |---|---|---|
@@ -323,9 +323,9 @@ npm run check
 npm run package-check
 ```
 
-The package check installs a local tarball offline and exercises the CLI, imports and Action. Before sharing installation instructions, run `npm run distribution-check` to check the README versions against the public npm registry and GitHub tags. A separate GitHub workflow runs that network check when installation examples change.
+Run `npm run benchmark` on a quiet machine for the separate latency checks. The ordinary test suite still exercises every stress input and checks the results. The package check installs a local tarball offline and exercises the CLI, imports and Action. Before sharing installation instructions, run `npm run distribution-check` to check the README versions against the public npm registry and GitHub tags. A separate GitHub workflow runs that network check when installation examples change.
 
-[Contribute a change](CONTRIBUTING.md) · [Report a bug or request a provider](https://github.com/kylelloyd63-star/ops-drift-gate/issues/new/choose) · [Report a security issue privately](SECURITY.md#reporting)
+[Contribute a change](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/CONTRIBUTING.md) · [Report a bug or request a provider](https://github.com/kylelloyd63-star/ops-drift-gate/issues/new/choose) · [Report a security issue privately](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/SECURITY.md#reporting)
 
 CI runs the full syntax/test check on Linux, Windows, and macOS, **and** exercises the repository as an actual local GitHub Action with `uses: ./`.
 
@@ -333,7 +333,10 @@ CI runs the full syntax/test check on Linux, Windows, and macOS, **and** exercis
 
 **Upgrading from 0.1.1.** Version 0.1.2 added blocking detectors for form integrations, hosting files, package publishing and custom domains. Review new findings before enabling enforcement.
 
-`.github/workflows/publish-npm.yml` is the release path. It runs only by manual dispatch on `main`, refuses a version that is already on npm, refuses a commit that the matching `v<version>` tag does not point at, and stages the package with npm trusted publishing so that a maintainer approves it with 2FA. Stable versions go to the `latest` dist-tag and prereleases to `next`.
+1. Tag the tested commit on `main` with `v<version>` and create a GitHub release draft for that tag. Use Node 24.22.3 and the bundled npm for the release build. Record the SHA-256 from `npm run package-check`.
+2. Run **Verify draft assets** on `main` with the numeric draft ID and that digest. The workflow uploads the tested tarball and `SHA256SUMS`, downloads both and compares their bytes. Confirm both files and a successful run before publishing the immutable release.
+3. Run **Publish npm** on the same tagged `main` commit. The trusted publisher for `publish-npm.yml` must permit staging. The job checks the registry, verifies the tag and stages the tested tarball. A maintainer must review the pending package and approve it with 2FA. Stable versions use `latest` and prereleases use `next`. Check pending stages before retrying.
+4. Verify the public npm version and install it from an empty cache before changing the quick start.
 
 Check the provenance statement on the npm page of the version you install. Versions `0.1.2` and earlier and the `0.2.0-rc.0` preview were published without one.
 

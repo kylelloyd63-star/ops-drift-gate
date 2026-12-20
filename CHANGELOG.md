@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Contributor tests exercise every stress case without failing on host scheduling delays. Run `npm run benchmark` for the original timing budgets with a warmup and three measured samples.
+- GitHub releases have a draft verification step for the offline-tested package and its SHA-256 checksum. A failed comparison leaves the draft unpublished.
+- The npm workflow checks registry availability and the release tag before staging the tested tarball. It reports authentication failures without printing token details. Approval still requires a maintainer with 2FA.
+
 ## 0.1.4
 
 - The quick start distinguishes published npm versions from GitHub Action tags. CI checks that both are available before recommending them.

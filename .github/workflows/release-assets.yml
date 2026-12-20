@@ -1,0 +1,75 @@
+name: Verify draft assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft_id:
+        description: Numeric ID of the existing GitHub release draft for the tagged main commit
+        type: string
+        required: true
+      sha256:
+        description: SHA-256 of the locally tested npm tarball
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency: release-assets
+
+jobs:
+  assets:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Check tag and retain the offline-tested archive
+        run: |
+          node scripts/release-check.mjs
+          npm run package-check -- --save-to "$RUNNER_TEMP"
+      - name: Attach and download both files without publishing the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          EXPECTED: ${{ inputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT_ID" =~ ^[0-9]+$ && "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          version=$(node -p "require('./package.json').version")
+          archive="ops-drift-gate-$version.tgz"
+          release="repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID"
+          cd "$RUNNER_TEMP"
+          printf '%s  %s\n' "$EXPECTED" "$archive" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+          check_draft() {
+            snapshot=$(gh api "$release")
+            jq -e --arg tag "v$version" --arg file "$archive" '
+              .draft == true and .tag_name == $tag and
+              all(.assets[]; (.name == $file or .name == "SHA256SUMS") and .state == "uploaded")
+            ' <<< "$snapshot" > /dev/null
+          }
+          for file in "$archive" SHA256SUMS; do
+            check_draft
+            # A retry may reuse a matching asset. Never overwrite one.
+            present=$(jq --arg file "$file" 'any(.assets[]; .name == $file)' <<< "$snapshot")
+            if [[ "$present" == false ]]; then
+              curl --fail --silent --show-error --output /dev/null \
+                -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
+                --data-binary "@$file" "https://uploads.github.com/$release/assets?name=$file"
+            fi
+            id=$(gh api "$release" | jq -er --arg file "$file" '.assets[] | select(.name == $file) | .id')
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "remote-$file"
+            cmp "$file" "remote-$file"
+          done
+          check_draft
+          jq -e '.assets | length == 2' <<< "$snapshot" > /dev/null
+          echo "::notice::Verified both assets in draft $DRAFT_ID at $EXPECTED"
