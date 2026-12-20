@@ -1,5 +1,5 @@
 name: Ops Drift Gate
-description: Detect external operational dependencies missing from the repository custody manifest.
+description: Flag undocumented services and missing ownership, billing and recovery details in pull requests.
 author: Dripstatic Studios LLC
 inputs:
   path:
@@ -30,7 +30,7 @@ outputs:
   undocumented_count:
     description: Number of detected providers missing from the manifest, regardless of gate policy
   unknown_custody_count:
-    description: Number of production-required service instances with incomplete custody
+    description: Number of instances blocked by incomplete custody, zero when require_custody is disabled
   status:
     description: pass, fail, or error
   complete:

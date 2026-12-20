@@ -3,6 +3,7 @@ import { safeText } from "./safety.js";
 import { TOOL_VERSION } from "./version.js";
 export function formatReport(result) {
   const failOnUndocumented = result.failOnUndocumented;
+  const blockedProviders = new Set(result.unknownCustody.map(instance => instance.provider));
   const lines = [
     "Ops Drift Gate",
     "==============",
@@ -16,19 +17,29 @@ export function formatReport(result) {
 
   if (result.items.length === 0) lines.push("No known external operational dependencies detected.");
   else for (const item of result.items) {
-    let mark = "!";
-    let suffix = "undocumented";
+    let mark, suffix;
     if (item.ignored) { mark = "-"; suffix = `ignored: ${safeText(item.ignoreReason)}`; }
     else if (item.informationalOnly && !item.documented) { mark = "~"; suffix = "weak signal; informational only"; }
-    else if (!failOnUndocumented && !item.documented) { mark = "~"; suffix = "undocumented; gate disabled"; }
-    else if (item.documented) {
-      const unknowns = item.instances.flatMap(instance => instance.custodyUnknowns.map(field => `${instance.id}.${field}`));
-      mark = unknowns.length ? "?" : "✓";
+    else if (!item.documented) {
+      mark = failOnUndocumented ? "!" : "~";
+      suffix = `undocumented${failOnUndocumented ? "" : "; gate disabled"} (provider: ${item.finding.id})`;
+    } else {
+      const unknowns = result.requireCustody ? [] : item.instances.flatMap(instance => instance.custodyUnknowns.map(field => `${instance.id}.${field}`));
+      mark = blockedProviders.has(item.finding.id) ? "!" : unknowns.length ? "?" : "✓";
       suffix = unknowns.length ? `documented; custody unknown: ${unknowns.join(", ")}` : `documented (${item.instances.map(instance => instance.id).join(", ")})`;
     }
     lines.push(`${mark} ${item.finding.name} [${item.finding.category}] (${item.finding.confidence}) — ${suffix}`);
     for (const evidence of item.finding.evidence.slice(0, 3)) lines.push(`    ${safeText(evidence.path)}${evidence.line ? `:${evidence.line}` : ""} — ${safeText(evidence.detail)}${evidence.ignores.length ? ` [ignored: ${evidence.ignores.map(x => x.id).join(", ")}]` : ""}`);
     if (item.finding.evidence.length > 3) lines.push(`    +${item.finding.evidence.length - 3} more evidence item(s)`);
+  }
+
+  // Custody applies to the whole manifest, including ignored and undetected providers.
+  if (result.unknownCustody.length) {
+    lines.push("", `Incomplete custody in ${result.manifestPath}`);
+    for (const { id, provider, missing } of result.unknownCustody) {
+      const label = id === provider ? id : `${id} (${provider})`;
+      lines.push(`! ${label} — missing ${missing.join(", ")}`);
+    }
   }
 
   lines.push("", `Environment variable names referenced: ${result.scan.envVars.length}`, `Sensitive files skipped without reading contents: ${result.scan.skippedSensitiveFiles.length}`);
@@ -61,7 +72,13 @@ export function formatReport(result) {
   }
   else if (result.blocking.length) {
     lines.push(`Gate status: FAIL — ${result.blocking.length} blocking issue(s)`);
-    if (!result.manifestPath && result.undocumented.length) lines.push("No custody manifest found. Run `ops-drift init` to write a starter ops.yaml.");
+    if (failOnUndocumented && result.undocumented.length) {
+      if (result.manifestPath) lines.push(`Add an entry under services in ${result.manifestPath} for each undocumented provider above.`);
+      else {
+        const init = result.includeTests ? "ops-drift init --include-tests" : "ops-drift init";
+        lines.push(`No custody manifest found. Run \`${init}\` in the scanned directory to write a starter ops.yaml.`);
+      }
+    }
   }
   else {
     lines.push("Gate status: PASS");

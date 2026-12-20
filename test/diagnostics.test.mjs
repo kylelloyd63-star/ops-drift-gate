@@ -214,6 +214,93 @@ test("CAND-05 more than ten candidates are summarised in text and complete in JS
   assert.equal(machineReport(result).unevaluated_candidates.length, 14);
 }));
 
+test("strict CLI and Action identify every blocking instance even without active provider evidence", () => temp((root, write) => {
+  write("package.json", '{"dependencies":{"stripe":"*","resend":"*"}}');
+  write("ops.yml", `version: 1
+services:
+  checkout:
+    provider: stripe
+    required_for_production: true
+    custody:
+      owner: Unprinted Team
+      transferable: false
+  sandbox:
+    provider: stripe
+    required_for_production: false
+  receipts:
+    provider: resend
+    required_for_production: null
+  backup:
+    provider: external-mail
+    custody:
+      recovery_procedure: Unprinted Runbook
+ignores:
+  unused-sdk:
+    provider: resend
+    scope: all
+    reason: The SDK is unused
+`);
+  const args = [root, "--ci", "--require-custody"];
+  const cliResult = run(args);
+  assert.equal(cliResult.status, 2, cliResult.stderr);
+  const summary = path.join(root, "summary.md");
+  const action = spawnSync(process.execPath, [path.join(repo, "src/action.js")], {
+    encoding: "utf8", timeout: 20000,
+    env: { ...process.env, GITHUB_WORKSPACE: root, INPUT_PATH: ".", INPUT_REQUIRE_CUSTODY: "true",
+      INPUT_FAIL_ON_UNDOCUMENTED: "false", GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: path.join(root, "output") }
+  });
+  assert.equal(action.status, 2, action.stderr);
+  for (const report of [cliResult.stdout, action.stdout, fs.readFileSync(summary, "utf8")]) {
+    assert.match(report, /Gate status: FAIL — 3 blocking/);
+    assert.match(report, /checkout \(stripe\).*missing billing_owner, recovery_procedure/);
+    assert.match(report, /receipts \(resend\).*missing owner, billing_owner, transferable, recovery_procedure/);
+    assert.match(report, /backup \(external-mail\).*missing owner, billing_owner, transferable\s*$/m);
+    assert.doesNotMatch(report, /Unprinted|sandbox\.owner|sandbox \(stripe\).*missing/);
+  }
+  const regular = run([root, "--ci"]);
+  assert.equal(regular.status, 0, regular.stderr);
+  assert.doesNotMatch(regular.stdout, /backup \(external-mail\).*missing/);
+}));
+
+test("drift after init gives the exact provider key to add to the existing manifest", () => temp((root, write) => {
+  write("ops.json", '{"version":1,"services":{}}');
+  write(".github/workflows/check.yml", "name: Check\n");
+  const result = run([root, "--ci"]);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stdout, /provider: github-actions/);
+  assert.match(result.stdout, /services.*ops\.json/);
+  assert.doesNotMatch(result.stdout, /ops-drift init/);
+  assert.equal(fs.existsSync(path.join(root, "ops.yaml")), false);
+}));
+
+test("following the init hint preserves the scan scope for a provider used only in tests", () => temp((root, write) => {
+  write("tests/package.json", '{"dependencies":{"stripe":"*"}}');
+  const scan = run([root, "--include-tests", "--ci"]);
+  assert.equal(scan.status, 2, scan.stderr);
+  const command = scan.stdout.match(/`ops-drift (init[^`]*)`/)?.[1];
+  assert.ok(command);
+  const init = run(command.split(" "), { cwd: root });
+  assert.equal(init.status, 0, init.stderr);
+  const report = JSON.parse(run([root, "--json"]).stdout);
+  assert.equal(report.summary.include_tests, true);
+  assert.equal(report.findings[0].id, "stripe");
+  assert.equal(report.findings[0].documented, true);
+}));
+
+test("the demo shows both failure stages and recovery without touching the caller's project", () => temp((root, write) => {
+  write("ops.yaml", "leave this file alone");
+  const demo = spawnSync(process.execPath, [path.join(repo, "scripts/demo.mjs")], {
+    cwd: root, encoding: "utf8", timeout: 20000,
+    env: { ...process.env, TMPDIR: root, TEMP: root, TMP: root }
+  });
+  assert.equal(demo.status, 0, demo.stderr);
+  assert.deepEqual([...demo.stdout.matchAll(/Gate status: (\w+)/g)].map(match => match[1]), ["FAIL", "FAIL", "PASS"]);
+  assert.match(demo.stdout, /Stripe.*undocumented/);
+  assert.match(demo.stdout, /stripe .*missing owner, billing_owner, transferable, recovery_procedure/);
+  assert.deepEqual(fs.readdirSync(root), ["ops.yaml"]);
+  assert.equal(fs.readFileSync(path.join(root, "ops.yaml"), "utf8"), "leave this file alone");
+}));
+
 test("DOC-01 every manifest example in the README is accepted by the manifest parser", () => {
   const readme = fs.readFileSync(path.join(repo, "README.md"), "utf8");
   const blocks = [...readme.matchAll(/```yaml\n([\s\S]*?)```/g)].map(match => match[1]).filter(block => /^version: 1$/m.test(block));
@@ -222,14 +309,18 @@ test("DOC-01 every manifest example in the README is accepted by the manifest pa
   for (const name of ["ops.yaml", "ops.example.yaml"]) assert.equal(validateManifest(parseSimpleYaml(fs.readFileSync(path.join(repo, name), "utf8"))).version, 1);
 });
 
-test("DOC-02 a stable source version is the version the README tells people to install", { skip: packageVersion.includes("-") && "prerelease source" }, () => {
+test("DOC-02 install commands match the linked npm releases and the Action matches its own tag", () => {
   const readme = fs.readFileSync(path.join(repo, "README.md"), "utf8");
-  const actionPins = [...readme.matchAll(/kylelloyd63-star\/ops-drift-gate@(v\d+\.\d+\.\d+)\b/g)].map(match => match[1]);
-  assert.ok(actionPins.length >= 1);
-  for (const pin of actionPins) assert.equal(pin, `v${packageVersion}`);
-  const stablePins = [...readme.matchAll(/npx --yes ops-drift-gate@(\d+\.\d+\.\d+)(?![-\w.])/g)].map(match => match[1]);
-  assert.ok(stablePins.length >= 1);
-  for (const pin of stablePins) assert.equal(pin, packageVersion);
+  const npmLinks = [...readme.matchAll(/npmjs\.com\/package\/ops-drift-gate\/v\/([\w.-]+)/g)].map(match => match[1]);
+  const commands = [...readme.matchAll(/^npx --yes ops-drift-gate@(\S+)/gm)].map(match => match[1]);
+  assert.ok(commands.length > 0);
+  assert.match(commands[0], /^\d+\.\d+\.\d+$/, "lead with a pinned stable package");
+  assert.deepEqual(new Set(commands), new Set(npmLinks));
+
+  const tag = readme.match(/github\.com\/kylelloyd63-star\/ops-drift-gate\/tree\/(v\d+\.\d+\.\d+)/)?.[1];
+  assert.ok(tag, "link to the tagged Action source");
+  const actions = [...readme.matchAll(/uses: kylelloyd63-star\/ops-drift-gate@(\S+)/g)].map(match => match[1]);
+  assert.deepEqual(new Set(actions), new Set([tag]));
 });
 
 test("DOC-03 the codes this release makes visible each have a hint", () => {
