@@ -222,14 +222,19 @@ test("DOC-01 every manifest example in the README is accepted by the manifest pa
   for (const name of ["ops.yaml", "ops.example.yaml"]) assert.equal(validateManifest(parseSimpleYaml(fs.readFileSync(path.join(repo, name), "utf8"))).version, 1);
 });
 
-test("DOC-02 a stable source version is the version the README tells people to install", { skip: packageVersion.includes("-") && "prerelease source" }, () => {
+test("DOC-02 show both published npm channels and the independent Action tag", () => {
   const readme = fs.readFileSync(path.join(repo, "README.md"), "utf8");
-  const actionPins = [...readme.matchAll(/kylelloyd63-star\/ops-drift-gate@(v\d+\.\d+\.\d+)\b/g)].map(match => match[1]);
-  assert.ok(actionPins.length >= 1);
-  for (const pin of actionPins) assert.equal(pin, `v${packageVersion}`);
-  const stablePins = [...readme.matchAll(/npx --yes ops-drift-gate@(\d+\.\d+\.\d+)(?![-\w.])/g)].map(match => match[1]);
-  assert.ok(stablePins.length >= 1);
-  for (const pin of stablePins) assert.equal(pin, packageVersion);
+  const pins = [...readme.matchAll(/^\s*npx\s+(?:--yes|-y)\s+ops-drift-gate@(\S+)(.*)$/gm)];
+  assert.deepEqual(new Set(pins.map(match => match[1])), new Set(["0.1.2", "0.2.0-rc.0"]));
+  assert.ok(pins.some(match => match[1] === "0.1.2" && match[2].trim() === "."));
+  assert.ok(pins.some(match => match[1] === "0.2.0-rc.0" && match[2].trim() === "--view"));
+  for (const [, version, args] of pins) {
+    if (args.includes("--view")) assert.equal(version, "0.2.0-rc.0");
+  }
+  const tag = readme.match(/github\.com\/kylelloyd63-star\/ops-drift-gate\/tree\/(v\d+\.\d+\.\d+)/)?.[1];
+  assert.ok(tag);
+  const actions = [...readme.matchAll(/uses: kylelloyd63-star\/ops-drift-gate@(\S+)/g)].map(match => match[1]);
+  assert.deepEqual(new Set(actions), new Set([tag]));
 });
 
 test("DOC-03 the codes this release makes visible each have a hint", () => {

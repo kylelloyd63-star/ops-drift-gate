@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { auditRepository, formatReport, handoffMarkdown, machineReport, parseManifestJson, parseSimpleYaml, scanRepository, validateManifest, writeStarterManifest } from "../src/index.js";
 import * as rules from "../src/rules.js";
+import { withBudget } from "./benchmark.mjs";
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cli = path.join(repo, "src", "cli.js");
@@ -428,55 +429,36 @@ test("hygiene reads docs and config text without turning them into providers", (
   assert.equal(noisy.blocking.filter(item => item.check === "personal-email").length, 5);
 }));
 
-test("a 1 MiB adversarial file finishes well under a second", () => temp((root, write) => {
+test("benchmark: 1 MiB adversarial files preserve provider and hygiene results", () => temp((root, write) => {
   const form = "<" + "form ";
   write("index.html", form.repeat(Math.ceil(1048576 / form.length)).slice(0, 1048576));
-  const started = performance.now();
-  const forms = scanRepository(root);
-  const formElapsed = performance.now() - started;
+  const forms = withBudget("form scan", 1000, () => scanRepository(root));
   assert.equal(forms.complete, true, JSON.stringify(forms.warnings));
   assert.equal(provider(forms, "netlify-forms"), undefined);
-  assert.ok(formElapsed < 1000, `form scan took ${formElapsed}ms`);
   const action = "cloudflare/wrangler-action ";
   write(".github/workflows/slow.yml", action.repeat(Math.ceil(1048576 / action.length)).slice(0, 1048576));
-  const workflowStarted = performance.now();
-  const workflow = scanRepository(root);
-  const workflowElapsed = performance.now() - workflowStarted;
+  const workflow = withBudget("workflow scan", 1000, () => scanRepository(root));
   assert.equal(workflow.complete, true, JSON.stringify(workflow.warnings));
   assert.equal(provider(workflow, "cloudflare-pages"), undefined);
-  assert.ok(workflowElapsed < 1000, `workflow scan took ${workflowElapsed}ms`);
   const dots = "a.a.a.";
   write("notes.md", dots.repeat(Math.ceil(1048576 / dots.length)).slice(0, 1048576));
-  const hygieneStarted = performance.now();
-  const hygiene = scanRepository(root, { hygiene: true });
-  const hygieneElapsed = performance.now() - hygieneStarted;
+  const hygiene = withBudget("hygiene scan", 1000, () => scanRepository(root, { hygiene: true }));
   assert.equal(hygiene.complete, true, JSON.stringify(hygiene.warnings));
   assert.deepEqual(hygiene.hygiene, []);
-  assert.ok(hygieneElapsed < 1000, `hygiene scan took ${hygieneElapsed}ms`);
   const closed = (form.repeat(Math.ceil(1048576 / form.length)).slice(0, 1048575)) + ">";
   write("closed.html", closed);
-  const closedStarted = performance.now();
-  const closedScan = scanRepository(root);
-  const closedElapsed = performance.now() - closedStarted;
+  const closedScan = withBudget("closed form scan", 1000, () => scanRepository(root));
   assert.equal(closedScan.complete, true, JSON.stringify(closedScan.warnings));
-  assert.ok(closedElapsed < 1000, `closed form scan took ${closedElapsed}ms`);
   write(".github/workflows/newlines.yml", "\n".repeat(1048576));
-  const newlineStarted = performance.now();
-  const newlines = scanRepository(root);
-  const newlineElapsed = performance.now() - newlineStarted;
+  const newlines = withBudget("newline workflow scan", 1000, () => scanRepository(root));
   assert.equal(newlines.complete, true, JSON.stringify(newlines.warnings));
   assert.equal(provider(newlines, "scheduled-jobs"), undefined);
-  assert.ok(newlineElapsed < 1000, `newline workflow scan took ${newlineElapsed}ms`);
   write(".github/workflows/spaces.yml", " \n".repeat(524288));
-  const spaceStarted = performance.now();
-  const spaces = scanRepository(root);
+  const spaces = withBudget("spaced workflow scan", 1000, () => scanRepository(root));
   assert.equal(spaces.complete, true, JSON.stringify(spaces.warnings));
-  assert.ok(performance.now() - spaceStarted < 1000, "spaced workflow scan was slow");
   write(".env.example", "\n".repeat(1048576));
-  const envStarted = performance.now();
-  const envFile = scanRepository(root);
+  const envFile = withBudget("env template scan", 1000, () => scanRepository(root));
   assert.equal(envFile.complete, true, JSON.stringify(envFile.warnings));
-  assert.ok(performance.now() - envStarted < 1000, "env template scan was slow");
   write(".github/workflows/cron.yml", "on:\n  schedule:\n    - cron: '0 0 * * *'\n");
   assert.ok(provider(scanRepository(root), "scheduled-jobs"));
   const piece = "${{ " + "secrets.";
@@ -485,12 +467,9 @@ test("a 1 MiB adversarial file finishes well under a second", () => temp((root, 
   const budget = 1048576 - Buffer.byteLength(prefix) - Buffer.byteLength(suffix);
   const body = piece.repeat(Math.ceil(budget / piece.length)).slice(0, budget);
   write("a.js", prefix + body + suffix);
-  const secretStarted = performance.now();
-  const secretScan = scanRepository(root, { hygiene: true });
-  const secretElapsed = performance.now() - secretStarted;
+  const secretScan = withBudget("unclosed expression scan", 1000, () => scanRepository(root, { hygiene: true }));
   assert.equal(secretScan.complete, true, JSON.stringify(secretScan.warnings));
   assert.equal(secretScan.hygiene.some(item => item.rule === "assigned-secret"), true);
-  assert.ok(secretElapsed < 1000, `unclosed expression scan took ${secretElapsed}ms`);
 }));
 
 test("a private npm registry is not the public npm registry", () => temp((root, write) => {
@@ -679,23 +658,17 @@ test("hygiene skips non-utf8 docs without failing the scan", () => temp((root, w
   assert.equal(strict.warnings[0].code, "INVALID_UTF8");
 }));
 
-test("a 1 MiB workflow of short lines stays within the time budget", () => temp((root, write) => {
+test("benchmark: a 1 MiB workflow of short lines identifies GitHub Actions", () => temp((root, write) => {
   const letters = "n\n".repeat(523998) + "npm";
   write(".github/workflows/d.yml", letters);
-  const started = performance.now();
-  const scanned = scanRepository(root);
-  const elapsed = performance.now() - started;
+  const scanned = withBudget("short-line workflow", 200, () => scanRepository(root));
   assert.equal(scanned.complete, true, JSON.stringify(scanned.warnings));
   assert.equal(provider(scanned, "github-actions").confidence, "strong");
-  assert.ok(elapsed < 200, `short-line workflow took ${elapsed}ms`);
   const step = "  - uses: cloudflare/wrangler-action\n";
   write(".github/workflows/d.yml", step.repeat(Math.floor(1048576 / Buffer.byteLength(step))));
-  const wranglerStarted = performance.now();
-  const wrangler = scanRepository(root);
-  const wranglerElapsed = performance.now() - wranglerStarted;
+  const wrangler = withBudget("wrangler steps", 200, () => scanRepository(root));
   assert.equal(wrangler.complete, true, JSON.stringify(wrangler.warnings));
   assert.equal(provider(wrangler, "cloudflare-pages"), undefined);
-  assert.ok(wranglerElapsed < 200, `wrangler steps took ${wranglerElapsed}ms`);
 }));
 
 test("html prose apostrophes do not hide a script fetch", () => temp((root, write) => {
@@ -954,31 +927,25 @@ test("npm publish targets only the workspace npm would publish", () => temp((roo
   assert.equal(provider(scanRepository(root), "npm"), undefined);
 }));
 
-test("deferred npm lookup stays within the time budget", () => {
+test("benchmark: deferred npm lookup handles repeated private and missing workspace names", () => {
   const packages = [{ dir: "", name: "root", registry: "private", patterns: ["packages/*"] }];
   for (let i = 0; i < 9000; i++) packages.push({ dir: "packages/p" + i, name: "p" + i, registry: "private", patterns: [] });
   const target = typeof rules.indexPackages === "function" ? rules.indexPackages(packages) : packages;
   const command = "npm publish" + " -w p8999".repeat(120000) + " -w nothere".repeat(120000);
-  const started = performance.now();
-  const result = rules.barePublishIsPublic(target, command);
-  const elapsed = performance.now() - started;
+  const result = withBudget("deferred npm lookup", 1000, () => rules.barePublishIsPublic(target, command));
   assert.equal(result, false);
-  assert.ok(elapsed < 1000, `deferred npm lookup took ${elapsed}ms`);
 });
 
-test("a segment wildcard workspace glob stays within the time budget", () => {
+test("benchmark: segment wildcard workspace globs check the time limit and match whole segments", () => {
   const patterns = [];
   for (let n = 0; n < 64; n++) patterns.push("**/*/**/*/**/*/**/*/**/*/**/*/**/*/b" + n);
   const deep = "a/a/a/a/a/a/a/a/a/a/a/a/a/a";
   const packages = [{ dir: "", name: "root", registry: "private", patterns }];
   for (let i = 0; i < 400; i++) packages.push({ dir: deep + "/c" + i, name: "c" + i, registry: "private", patterns: [] });
   let checks = 0;
-  const started = performance.now();
-  const index = rules.indexPackages(packages, () => { checks += 1; });
-  const elapsed = performance.now() - started;
+  const index = withBudget("workspace index", 1000, () => rules.indexPackages(packages, () => { checks += 1; }));
   assert.equal(index.workspaces.length, 0);
   assert.ok(checks > 0, "indexPackages did not check the time limit");
-  assert.ok(elapsed < 1000, `workspace index took ${elapsed}ms`);
   const github = "https://npm.pkg.github.com";
   temp((root, write) => {
     const workflow = "jobs:\n  publish:\n    steps:\n      - run: npm publish --workspaces\n";

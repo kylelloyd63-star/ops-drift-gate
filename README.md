@@ -26,7 +26,11 @@ It never guesses account ownership. Machine-detected evidence and human-confirme
 
 ## Status
 
-**The 0.2 release adds a local report viewer, redacted Markdown handoff briefs, and Source Family transfer receipts.** Try the preview with `npx --yes ops-drift-gate@next .`. Run `npm view ops-drift-gate dist-tags` to see the current preview and stable versions.
+**This branch is under review.** Its source includes work after the published preview, even though the package version still reads `0.2.0-rc.0`. Use `npm view ops-drift-gate dist-tags` to check the registry.
+
+- [npm stable 0.1.2](https://www.npmjs.com/package/ops-drift-gate/v/0.1.2) supplies the basic CLI and custody checks.
+- [GitHub v0.1.5](https://github.com/kylelloyd63-star/ops-drift-gate/releases/tag/v0.1.5) supplies the CLI archive, checksums and [tagged Action](https://github.com/kylelloyd63-star/ops-drift-gate/tree/v0.1.5).
+- [npm preview 0.2.0-rc.0](https://www.npmjs.com/package/ops-drift-gate/v/0.2.0-rc.0) supplies the local viewer and Markdown handoff. Use the exact preview version for `--view`.
 
 v0.1.2 skips test and fixture paths by default, adds `ops-drift init`, and detects form backends, static hosting, custom domains, and package registries. `--json` reports `tool.version` from `package.json`. In 0.2, `--handoff` generates a local Markdown brief with evidence paths and unresolved custody fields, never custody values or evidence contents. Optional `--hygiene` checks look for secret-shaped tokens, personal email providers, and absolute local paths without copying the matched text into the report.
 
@@ -49,7 +53,7 @@ node src/cli.js .
 To use the published npm package from any machine with Node 24+:
 
 ```bash
-npx --yes ops-drift-gate@latest .
+npx --yes ops-drift-gate@0.1.2 .
 ```
 
 Write a starter custody manifest from what the scanner found. `init` refuses to overwrite `ops.yaml`, `ops.yml`, or `ops.json`:
@@ -58,15 +62,15 @@ Write a starter custody manifest from what the scanner found. `init` refuses to 
 node src/cli.js init .
 ```
 
-Future automated publishes use OIDC trusted publishing plus npm staged publishing so a maintainer still approves each release with 2FA.
+The published versions and this review branch have separate release states. Use the [release guide on main](https://github.com/kylelloyd63-star/ops-drift-gate#releases) for staging and approval.
 
 ## Create an operational handoff brief
 
-Generate a report and launch the local browser viewer. With the preview package:
+With the preview package, save the report outside the checkout and launch the viewer.
 
 ```sh
-npx --yes ops-drift-gate@next . --json > ops-drift-report.json
-npx --yes ops-drift-gate@next --view
+npx --yes ops-drift-gate@0.2.0-rc.0 . --json > ../ops-drift-report.json
+npx --yes ops-drift-gate@0.2.0-rc.0 --view
 ```
 
 Open the loopback URL printed by the CLI, choose **Review JSON report**, then **Download handoff brief**. The report is read locally in your browser and is not uploaded. The brief includes known evidence and unresolved custody fields, not owner names, billing details, or recovery references. See [the explorer guide](web/README.md) for limitations and the full workflow.
@@ -186,7 +190,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: kylelloyd63-star/ops-drift-gate@v0.1.3
+      - uses: kylelloyd63-star/ops-drift-gate@v0.1.5
         with:
           path: .
           manifest: ops.yaml
@@ -332,14 +336,18 @@ It focuses on **operational custody drift**: a codebase gains a production depen
 ## Development
 
 ```bash
+npm ci
 npm run check
+npm run package-check
 ```
+
+To measure latency on a quiet machine, run `npm run benchmark`. It runs serially with a warm-up and three timed samples per case. The ordinary tests still exercise the same large inputs and check correctness.
 
 CI runs the full syntax/test check on Linux, Windows, and macOS, **and** exercises the repository as an actual local GitHub Action with `uses: ./`.
 
 ## Releases
 
-`.github/workflows/publish-npm.yml` is the release path. It runs only by manual dispatch on `main`, refuses a version that is already on npm, refuses a commit that the matching `v<version>` tag does not point at, and stages the package with npm trusted publishing so that a maintainer approves it with 2FA. Stable versions go to the `latest` dist-tag and prereleases to `next`.
+This branch has no separate published package. Only a maintainer can approve staging and publication. Follow the [release instructions on main](https://github.com/kylelloyd63-star/ops-drift-gate#releases). Changes after the published release candidate require a new version before publication.
 
 Check the provenance statement on the npm page of the version you install. Versions `0.1.2` and earlier and the `0.2.0-rc.0` preview were published without one.
 

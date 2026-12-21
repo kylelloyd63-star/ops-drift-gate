@@ -22,12 +22,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci
-      - run: npm run check
-      - run: npm run package-check
-      - name: Exercise the packaged GitHub Action
+      - name: Exercise the Action on a fresh checkout
         uses: ./
         with:
           path: .
           fail_on_undocumented: true
           require_custody: true
+      - run: npm ci
+      - run: npm run check
+      - run: npm run package-check
