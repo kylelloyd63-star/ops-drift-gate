@@ -82,6 +82,7 @@ export function auditRepository(root, manifestPath, options = {}) {
     requireCustody,
     includeTests,
     hygieneEnabled: options.hygiene === true,
+    unevaluatedCandidates: scan.unevaluated ?? [],
     items,
     undocumented,
     unknownCustody,

@@ -10,7 +10,7 @@ import { auditRepository, scanRepository, parseSimpleYaml, validateManifest } fr
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = name => path.join(here, "fixtures", name);
 function tempCopy(name) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-")));
   fs.cpSync(fixture(name), dir, { recursive: true });
   return dir;
 }
@@ -31,7 +31,7 @@ test("detects external services with evidence and never reads .env values", () =
 });
 
 test("only exact environment template names are exempt from sensitive-file handling", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-env-template-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-env-template-")));
   const templates = [".env.example", ".env.sample", ".env.template", "nested/.env.example"];
   const sensitive = [
     ".env", ".env.local", ".env.production", ".env.development.local",
@@ -92,7 +92,7 @@ test("strict custody reports missing production custody fields", () => {
 });
 
 test("weak content-only signals are informational and do not block", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-weak-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-weak-")));
   fs.writeFileSync(path.join(dir, "app.js"), `fetch("https://api.resend.com/emails")`);
   try {
     const result = auditRepository(dir);
@@ -104,7 +104,7 @@ test("weak content-only signals are informational and do not block", () => {
 });
 
 test("Action report reflects fail_on_undocumented=false", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-action-policy-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-action-policy-")));
   const summary = path.join(dir, "summary.md");
   const output = path.join(dir, "output.txt");
   fs.writeFileSync(path.join(dir, "package.json"), '{"dependencies":{"resend":"^6.0.0"}}');
@@ -135,7 +135,7 @@ test("Action report reflects fail_on_undocumented=false", () => {
 });
 
 test("reasoned ignores suppress a blocking provider", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-ignore-"));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-drift-ignore-")));
   fs.writeFileSync(path.join(dir, "package.json"), `{"dependencies":{"resend":"^6.0.0"}}`);
   fs.writeFileSync(path.join(dir, "ops.yaml"), `version: 1\nservices:\nignores:\n  resend:\n    provider: resend\n    scope: all\n    reason: test fixture only\n`);
   try {

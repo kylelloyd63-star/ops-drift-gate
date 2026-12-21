@@ -78,7 +78,9 @@ test("renders a terminal CLI error as an incomplete report with unavailable coun
 });
 
 test("accepts machine output from a real local repository scan", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opsgate-report-integration-"));
+  // macOS temporary directories can have symlinked ancestors. The scanner
+  // deliberately refuses those paths. Use the canonical test directory.
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "opsgate-report-integration-")));
   try {
     fs.writeFileSync(path.join(root, "package.json"), '{"dependencies":{"stripe":"*","resend":"*"}}');
     fs.writeFileSync(path.join(root, "ops.yaml"), [

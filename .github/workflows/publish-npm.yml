@@ -25,6 +25,16 @@ jobs:
         run: |
           npm run check
           npm run package-check
+      - name: Refuse a repeated version or an untagged commit
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ -n "$(npm view "ops-drift-gate@$version" version 2>/dev/null)" ]; then
+            echo "ops-drift-gate@$version is already on npm"; exit 1
+          fi
+          tagged=$(git ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
+          if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+            echo "Tag v$version must exist and point at the commit being published"; exit 1
+          fi
       - name: Check npm supports staged publishing
         run: |
           npm --version

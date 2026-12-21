@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import { auditRepository } from "./audit.js";
 import { formatReport, summaryMarkdown } from "./report.js";
-import { fail, repositoryRoot, safeError } from "./safety.js";
+import { describeError } from "./hints.js";
+import { fail, repositoryRoot } from "./safety.js";
 
 function booleanInput(name, fallback) {
   const value = process.env[name] ?? fallback;
@@ -35,7 +36,7 @@ try {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(result));
   process.exitCode = result.status === "error" ? 1 : result.status === "fail" ? 2 : 0;
 } catch (error) {
-  console.error("ops-drift action: " + safeError(error));
+  for (const line of describeError(error, "ops-drift action")) console.error(line);
   try { output("error"); } catch {}
   process.exitCode = 1;
 }

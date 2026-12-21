@@ -3,10 +3,27 @@ import path from "node:path";
 
 export const LIMITS = Object.freeze({ entries: 100000, candidates: 10000, fileBytes: 1048576, totalBytes: 268435456, depth: 64, evidence: 20000, ignoreChecks: 1000000, ignoreMatches: 20000, manifestBytes: 262144, manifestKeys: 10000, manifestDepth: 16, text: 2048, path: 4096, milliseconds: 30000 });
 export class SafetyError extends Error {
-  constructor(code) { super(code); this.code = code; }
+  constructor(code, detail) {
+    super(code); this.code = code;
+    if (detail && Number.isInteger(detail.line)) this.line = detail.line;
+    if (detail && typeof detail.path === "string") this.path = detail.path;
+  }
 }
-export function fail(code) { throw new SafetyError(code); }
+export function fail(code, detail) { throw new SafetyError(code, detail); }
 export function safeError(error) { return error instanceof SafetyError ? error.code : "SCAN_OR_CONFIGURATION_ERROR"; }
+// Code plus an optional repository-relative path and line. Never a raw exception, stack, or absolute path.
+export function diagnostic(error) {
+  const out = { code: safeError(error) };
+  if (error instanceof SafetyError) {
+    if (typeof error.path === "string" && error.path) out.path = safeText(error.path);
+    if (Number.isInteger(error.line)) out.line = error.line;
+  }
+  return out;
+}
+function lstatComponent(target) {
+  try { return fs.lstatSync(target); }
+  catch (error) { if (error.code === "ENOENT" || error.code === "ENOTDIR") fail("SCAN_ROOT_NOT_FOUND"); throw error; }
+}
 export function safeText(value) {
   return String(value).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/::/g, ": :");
 }
@@ -56,7 +73,7 @@ export function repositoryRoot(value, workspace) {
   let current = path.parse(resolved).root;
   for (const component of path.relative(current, resolved).split(path.sep).filter(Boolean)) {
     current = path.join(current, component);
-    if (fs.lstatSync(current).isSymbolicLink()) fail("SYMLINK_OR_JUNCTION");
+    if (lstatComponent(current).isSymbolicLink()) fail("SYMLINK_OR_JUNCTION");
   }
   const root = fs.realpathSync.native(resolved);
   if (boundary) checkedPath(boundary, root);

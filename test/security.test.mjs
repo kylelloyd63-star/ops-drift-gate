@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { auditRepository, scanRepository, parseSimpleYaml, parseManifestJson, validateManifest, machineReport, formatReport } from "../src/index.js";
 import { LIMITS } from "../src/safety.js";
+import { withBudget } from "./benchmark.mjs";
 const here=path.dirname(fileURLToPath(import.meta.url)),cli=path.join(here,"../src/cli.js"),action=path.join(here,"../src/action.js");
 const fake="RC2_SYNTHETIC_SECRET_MUST_NOT_APPEAR",template="version: 1\nservices:\n";
 function fixture(run){const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),"ops-rc2-")));const write=(name,data)=>{const file=path.join(root,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,data);return file;};try{return run(root,write);}finally{fs.rmSync(root,{recursive:true,force:true});}}
@@ -24,7 +25,7 @@ test("SEC secret-like source and documentation names remain ordinary files",()=>
  for(const name of["src/secretsManager.js","src/secretary.js","src/credentialProvider.ts","credentials-service/index.js"])assert.ok(result.envVars.some(item=>item.path===name));
 }));
 test("SEC scan roots beneath secret-like directories remain valid",()=>{
- const parent=fs.mkdtempSync(path.join(os.tmpdir(),"secret-santa-")),root=path.join(parent,"credential-broker","repo");
+ const parent=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "secret-santa-"))),root=path.join(parent,"credential-broker","repo");
  try{fs.mkdirSync(root,{recursive:true});fs.writeFileSync(path.join(root,"app.js"),"process.env.STRIPE_SECRET_KEY");const result=scanRepository(root);assert.equal(result.complete,true);assert.ok(result.services.some(item=>item.id==="stripe"));}finally{fs.rmSync(parent,{recursive:true,force:true});}
 });
 test("SEC nested scan roots retain sensitive workspace ancestors",()=>fixture((root,write)=>{
@@ -40,7 +41,7 @@ for(const[id,name,text]of[["SEC-10",".env.example","OPENAI_API_KEY="+fake],["SEC
 for(const[id,input]of[["FS-01","../"],["FS-02",os.tmpdir()],["ACTION-06",".\n::error::bad"],["ACTION-08"," "],["ACTION-08",""],["ACTION-09","a".repeat(4097)],["ACTION-07","C:\\outside"],["ACTION-07","\\\\server\\share"],["ACTION-07","C:relative"]])test(id+" reject Action input "+JSON.stringify(input).slice(0,70),()=>fixture(root=>{const r=launch(root,{INPUT_PATH:input});assert.equal(r.status,1,r.stdout);assert.match(r.output,/status=error/);}));
 test("FS-01 missing explicit manifest, escaped manifest, competing defaults fail",()=>fixture((root,write)=>{assert.throws(()=>auditRepository(root,"../outside.yaml"));assert.throws(()=>auditRepository(root,"missing.yaml"));write("ops.yaml",template);write("ops.json",'{"version":1,"services":{}}');assert.throws(()=>auditRepository(root),/MULTIPLE_MANIFESTS/);}));
 for(const[id,target]of[["FS-03","system"],["FS-04","sibling"],["FS-05","loop"],["FS-06","junction"],["FS-15","broken"]])test(id+" never traverses directory link",()=>fixture(root=>{
- const outside=fs.mkdtempSync(path.join(os.tmpdir(),"ops-outside-"));try{fs.writeFileSync(path.join(outside,"app.js"),"process.env.OPENAI_API_KEY");const dest=target==="loop"?root:target==="broken"?path.join(outside,"missing"):target==="system"?os.tmpdir():outside;fs.symlinkSync(dest,path.join(root,"linked"),process.platform==="win32"?"junction":"dir");const r=scanRepository(root);assert.equal(r.complete,false);assert.match(r.warnings[0].code,/SYMLINK/);assert.equal(r.services.length,0);assert.throws(()=>auditRepository(root,"linked/ops.yaml"));assert.equal(launch(root,{INPUT_PATH:"linked"}).status,1);}finally{fs.rmSync(outside,{recursive:true,force:true});}
+ const outside=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ops-outside-")));try{fs.writeFileSync(path.join(outside,"app.js"),"process.env.OPENAI_API_KEY");const dest=target==="loop"?root:target==="broken"?path.join(outside,"missing"):target==="system"?os.tmpdir():outside;fs.symlinkSync(dest,path.join(root,"linked"),process.platform==="win32"?"junction":"dir");const r=scanRepository(root);assert.equal(r.complete,false);assert.match(r.warnings[0].code,/SYMLINK/);assert.equal(r.services.length,0);assert.throws(()=>auditRepository(root,"linked/ops.yaml"));assert.equal(launch(root,{INPUT_PATH:"linked"}).status,1);}finally{fs.rmSync(outside,{recursive:true,force:true});}
 }));
 test("FS hardlinks do not alias secret content",()=>fixture((root,write)=>{const file=write(".env",fake);fs.linkSync(file,path.join(root,"app.js"));const r=scanRepository(root);assert.equal(r.complete,false);assert.equal(JSON.stringify(r).includes(fake),false);}));
 test("FS-07 depth limit is incomplete error",()=>fixture((root,write)=>{write(Array(66).fill("a").join("/")+"/app.js","");const r=scanRepository(root);assert.equal(r.complete,false);assert.match(r.warnings[0].code,/PATH_DEPTH_LIMIT/);}));
@@ -64,8 +65,17 @@ test("DOS total bytes, evidence and elapsed-time budgets",()=>fixture((root,writ
  write("app.js","process.env.OPENAI_API_KEY; fetch('https://api.resend.com')");assert.equal(scanRepository(root,{limits:{totalBytes:10}}).warnings[0].code,"TOTAL_BYTES_LIMIT");assert.equal(scanRepository(root,{limits:{evidence:1}}).warnings[0].code,"EVIDENCE_COUNT_LIMIT");
  const original=fs.opendirSync;fs.opendirSync=function(...args){const end=performance.now()+20;while(performance.now()<end){}return original.apply(this,args);};try{assert.equal(scanRepository(root,{limits:{milliseconds:1}}).warnings[0].code,"SCAN_TIME_LIMIT");}finally{fs.opendirSync=original;}
 }));
-test("DOS-03 regex stress within byte bound",()=>fixture((root,write)=>{write("app.js"," ".repeat(500000)+"createClient(".repeat(20000));const start=performance.now(),r=scanRepository(root);assert.equal(r.complete,true);assert.ok(performance.now()-start<10000);}));
-test("DOS repeated env signatures are bounded even when duplicate",()=>fixture((root,write)=>{write("app.js","process.env.OPENAI_API_KEY;".repeat(20001));const start=performance.now(),r=scanRepository(root);assert.equal(r.complete,false);assert.equal(r.warnings[0].code,"ENV_MATCH_COUNT_LIMIT");assert.ok(performance.now()-start<10000);}));
+test("benchmark: DOS-03 regex stress within byte bound", () => fixture((root, write) => {
+  write("app.js", " ".repeat(500000) + "createClient(".repeat(20000));
+  const result = withBudget("regex stress", 10000, () => scanRepository(root));
+  assert.equal(result.complete, true);
+}));
+test("benchmark: DOS repeated env signatures are bounded even when duplicate", () => fixture((root, write) => {
+  write("app.js", "process.env.OPENAI_API_KEY;".repeat(20001));
+  const result = withBudget("duplicate env signatures", 10000, () => scanRepository(root));
+  assert.equal(result.complete, false);
+  assert.equal(result.warnings[0].code, "ENV_MATCH_COUNT_LIMIT");
+}));
 for(const dir of["node_modules",".git","vendor","dist","build",".next","coverage"])test("DOS-04 DOS-05 DOS-06 excluded tree "+dir,()=>fixture((root,write)=>{write(dir+"/app.js",Buffer.alloc(2*LIMITS.fileBytes,0xff));const r=scanRepository(root);assert.equal(r.complete,true);assert.equal(r.scannedFiles,0);}));
 test("DOS-07 many links reject first link",()=>fixture(root=>{for(let i=0;i<50;i++)fs.symlinkSync(root,path.join(root,"link"+i),process.platform==="win32"?"junction":"dir");const r=scanRepository(root);assert.equal(r.complete,false);assert.equal(r.scannedFiles,0);}));
 test("DOS-08 malformed packages stop first error",()=>fixture((root,write)=>{for(let i=0;i<30;i++)write("p"+i+"/package.json","{"+fake);const r=scanRepository(root);assert.equal(r.complete,false);assert.equal(r.scannedFiles,1);assert.equal(JSON.stringify(r).includes(fake),false);}));
