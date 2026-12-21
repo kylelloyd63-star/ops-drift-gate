@@ -2,42 +2,98 @@ name: Publish npm
 
 on:
   workflow_dispatch:
+    inputs:
+      stage:
+        description: Stage the verified release on npm for maintainer approval
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency: publish-npm
 
 jobs:
-  publish:
+  verify:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+    outputs:
+      version: ${{ steps.candidate.outputs.version }}
+      sha256: ${{ steps.candidate.outputs.sha256 }}
+      tag: ${{ steps.candidate.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24.22.3
           package-manager-cache: false
-      - name: Verify release candidate
-        run: |
-          npm run check
-          npm run package-check -- --save-to "$RUNNER_TEMP"
-      - name: Require an unpublished version at the tagged commit
+      - name: Verify immutable release, tag ancestry and npm availability
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node --use-env-proxy scripts/release-check.mjs --npm
-      - name: Stage the tested archive for maintainer approval
+      - name: Rebuild from the tagged commit and compare both public downloads
+        env:
+          SOURCE: ${{ steps.candidate.outputs.commit }}
+          VERSION: ${{ steps.candidate.outputs.version }}
+          EXPECTED: ${{ steps.candidate.outputs.sha256 }}
         shell: bash
         run: |
           set -euo pipefail
-          version=$(node -p "require('./package.json').version")
-          tag=$(node -p "require('./package.json').version.includes('-') ? 'next' : 'latest'")
-          archive="$RUNNER_TEMP/ops-drift-gate-$version.tgz"
-          sha256sum "$archive"
+          umask 022
+          git worktree add --detach "$RUNNER_TEMP/source" "$SOURCE"
+          cd "$RUNNER_TEMP/source"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          npm run package-check -- --save-to "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          archive="ops-drift-gate-$VERSION.tgz"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+          printf '%s  %s\n' "$EXPECTED" "$archive" > expected.txt
+          sha256sum --check expected.txt
+          curl -fsSL --proto '=https' --max-time 60 "$url/SHA256SUMS" -o downloaded.txt
+          curl -fsSL --proto '=https' --max-time 60 "$url/$archive" -o downloaded.tgz
+          cmp expected.txt downloaded.txt
+          cmp "$archive" downloaded.tgz
+          echo "Verified $archive from $SOURCE with SHA-256 $EXPECTED" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.stage
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      NPM_CONFIG_IGNORE_SCRIPTS: "true"
+    steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Stage only the verified public tarball for maintainer approval
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          EXPECTED: ${{ needs.verify.outputs.sha256 }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          version="$VERSION"
+          tag="$TAG"
+          archive="ops-drift-gate-$version.tgz"
+          curl -fsSL --proto '=https' --max-time 60 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$archive" -o "$archive"
+          printf '%s  %s\n' "$EXPECTED" "$archive" | sha256sum --check
+          archive="$RUNNER_TEMP/$archive"
           npm --version
           node -e 'const [major, minor] = process.argv[1].split(".").map(Number); if (!(major > 11 || major === 11 && minor >= 15)) throw Error("npm 11.15+ required")' "$(npm --version)"
           if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
