@@ -27,7 +27,8 @@ test("both release steps require a manual main dispatch and an exact version tag
 
 test("a registry outage or malformed response never authorizes a staging attempt", async () => {
   const check = (data, status = 200) => assertUnpublished("0.1.5", async () => Response.json(data, { status }));
-  await check({ versions: { "0.1.2": {} } });
+  await check({ versions: { "0.1.2": {} }, "dist-tags": {latest: "0.1.2"} });
+  await assert.rejects(check({ versions: { "0.1.2": {} } }), /latest/);
   await assert.rejects(check({ versions: { "0.1.5": {} } }), /already on npm/);
   for (const status of [404, 429, 503]) await assert.rejects(check({}, status), /registry/);
   for (const data of [null, {}, { versions: {} }, { versions: [] }, { versions: "error" }]) {
@@ -37,9 +38,21 @@ test("a registry outage or malformed response never authorizes a staging attempt
 });
 
 test("only the npm job has OIDC and stages the tested archive for later approval", () => {
-  assert.match(publish, /^permissions:\n  contents: read\n  id-token: write$/m);
-  assert.match(publish, /release-check\.mjs --npm/);
-  assert.match(publish, /version\.includes\('-'\) \? 'next' : 'latest'/);
+  const [verifyJob, stageJob] = publish.split("\n  publish:\n");
+  assert.match(verifyJob, /default: false/);
+  assert.match(verifyJob, /release-check\.mjs --npm/);
+  assert.match(verifyJob, /git clone --no-local --no-checkout/);
+  assert.match(verifyJob, /checkout --detach "\$SOURCE"/);
+  assert.match(verifyJob, /cmp "\$archive" downloaded\.tgz/);
+  assert.doesNotMatch(verifyJob, /id-token:|npm stage publish/);
+  assert.match(stageJob, /needs: verify/);
+  assert.match(stageJob, /&& inputs\.stage/);
+  assert.match(stageJob, /id-token: write/);
+  assert.match(stageJob, /NPM_CONFIG_IGNORE_SCRIPTS: "true"/);
+  assert.match(stageJob, /needs\.verify\.outputs\.sha256/);
+  assert.doesNotMatch(stageJob, /checkout@|npm run |npm ci/);
+  assert.ok(stageJob.indexOf("sha256sum --check") >= 0 &&
+    stageJob.indexOf("sha256sum --check") < stageJob.indexOf("npm stage publish"));
   assert.match(publish, /npm stage publish --access public --tag "\$tag" "\$archive"/);
   assert.equal((publish.match(/npm (?:stage )?publish\b/g) ?? []).length, 1);
   assert.doesNotMatch(publish, /stage approve|NODE_AUTH_TOKEN|registry-url:/);

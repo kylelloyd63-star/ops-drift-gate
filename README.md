@@ -8,7 +8,7 @@ Ops Drift Gate checks a repository for signs of external services and compares t
 
 ## Quick start
 
-With **Node.js 24+**, run this in a fresh checkout of your project before running its scripts or starting any file watchers.
+Use the stable npm CLI **0.1.2** with **Node.js 24+**. Run this in a fresh checkout of your project before running its scripts or starting any file watchers. [Compare versions](#choose-a-version) for the GitHub release or viewer preview.
 
 ```bash
 npx --yes ops-drift-gate@0.1.2 .
@@ -53,11 +53,21 @@ Without `--ci`, a complete scan exits `0` even if the report says FAIL. With `--
 
 | Channel | What you get |
 | --- | --- |
-| [npm CLI 0.1.2](https://www.npmjs.com/package/ops-drift-gate/v/0.1.2) | The commands above, including `init`, JSON output and strict custody checks |
-| [GitHub Action v0.1.4](https://github.com/kylelloyd63-star/ops-drift-gate/tree/v0.1.4) | The same gates, missing fields for every blocking account, and a list of [unevaluated candidates](#unevaluated-candidates) |
+| [npm stable 0.1.2](https://www.npmjs.com/package/ops-drift-gate/v/0.1.2) | The commands above, including `init`, JSON output and strict custody checks |
+| [GitHub release and Action v0.1.5](https://github.com/kylelloyd63-star/ops-drift-gate/releases/tag/v0.1.5) | The same gates, missing fields for every blocking account, and a list of [unevaluated candidates](#unevaluated-candidates) |
 | [npm preview 0.2.0-rc.0](https://www.npmjs.com/package/ops-drift-gate/v/0.2.0-rc.0) | A [local report viewer](#try-the-02-preview) built before the 0.1.3 diagnostics |
 
-The GitHub Action and npm CLI ship separately. For the newest GitHub build and installation instructions, see the [latest release](https://github.com/kylelloyd63-star/ops-drift-gate/releases/latest). Run `npm view ops-drift-gate dist-tags` to check the current npm channels. To run the source in this repository, use `node src/cli.js .`. See the [changelog](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/CHANGELOG.md) for upgrade notes.
+The npm tags are `latest` for stable and `next` for the preview. Verify them with `npm view ops-drift-gate dist-tags`. Only the preview below includes `--view`. The [changelog](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/CHANGELOG.md) also covers GitHub-only versions.
+
+### Run the GitHub release
+
+To run the **0.1.5 CLI**, use its attached archive directly.
+
+```bash
+npx --yes --package=https://github.com/kylelloyd63-star/ops-drift-gate/releases/download/v0.1.5/ops-drift-gate-0.1.5.tgz ops-drift .
+```
+
+To check the download before running it, save the [archive](https://github.com/kylelloyd63-star/ops-drift-gate/releases/download/v0.1.5/ops-drift-gate-0.1.5.tgz) and [SHA256SUMS](https://github.com/kylelloyd63-star/ops-drift-gate/releases/download/v0.1.5/SHA256SUMS) in a new directory. Run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `(Get-FileHash .\ops-drift-gate-0.1.5.tgz -Algorithm SHA256).Hash` with the file. The expected SHA-256 for this archive is `609ab2648ce5076f7bfc0d7f5cd7a12771213f3422ec8e97f44bf71b60e60eda`.
 
 ## Try the 0.2 preview
 
@@ -172,7 +182,7 @@ Candidates are informational. They never create provider evidence and never chan
 
 ## GitHub Action
 
-Start with a report on each pull request. Save this as `.github/workflows/ops-drift.yml`. It uses read-only permissions and runs in a separate job before any project scripts. The report appears in the job summary. Scan errors still fail the job.
+See the [v0.1.5 Action source](https://github.com/kylelloyd63-star/ops-drift-gate/tree/v0.1.5). Start with a report on each pull request. Save this as `.github/workflows/ops-drift.yml`. It uses read-only permissions and runs in a separate job before any project scripts. The report appears in the job summary. Scan errors still fail the job.
 
 ```yaml
 name: Operational custody check
@@ -191,7 +201,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: kylelloyd63-star/ops-drift-gate@v0.1.4
+      - uses: kylelloyd63-star/ops-drift-gate@v0.1.5
         with:
           path: .
           fail_on_undocumented: false
@@ -266,7 +276,7 @@ These checks report the rule, repository-relative path, and line number. They do
 
 ## Troubleshooting
 
-The source and Action at v0.1.4 include location hints and identify each blocking account. The npm CLI at 0.1.2 reports fewer details. Use `--json` and inspect `blocking` to identify every failing instance, including services listed only in your manifest.
+The source and Action at v0.1.5 include location hints and identify each blocking account. The npm CLI at 0.1.2 reports fewer details. Use `--json` and inspect `blocking` to identify every failing instance, including services listed only in your manifest.
 
 | You see | What it means | What to do |
 |---|---|---|
@@ -323,7 +333,7 @@ npm run check
 npm run package-check
 ```
 
-Run `npm run benchmark` on a quiet machine for the separate latency checks. The ordinary test suite still exercises every stress input and checks the results. The package check installs a local tarball offline and exercises the CLI, imports and Action. Before sharing installation instructions, run `npm run distribution-check` to check the README versions against the public npm registry and GitHub tags. A separate GitHub workflow runs that network check when installation examples change.
+Run `npm run benchmark` on a quiet machine for the separate latency checks. The ordinary test suite still exercises every stress input and checks the results. The package check installs a local tarball offline and exercises the CLI, imports and Action. Before sharing installation instructions, run `npm run distribution-check` to check the README examples against npm tags, GitHub tags and both release downloads. A separate GitHub workflow runs that network check when installation examples change.
 
 [Contribute a change](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/CONTRIBUTING.md) · [Report a bug or request a provider](https://github.com/kylelloyd63-star/ops-drift-gate/issues/new/choose) · [Report a security issue privately](https://github.com/kylelloyd63-star/ops-drift-gate/blob/main/SECURITY.md#reporting)
 
@@ -333,12 +343,13 @@ CI runs the full syntax/test check on Linux, Windows, and macOS, **and** exercis
 
 **Upgrading from 0.1.1.** Version 0.1.2 added blocking detectors for form integrations, hosting files, package publishing and custom domains. Review new findings before enabling enforcement.
 
-1. Tag the tested commit on `main` with `v<version>` and create a GitHub release draft for that tag. Use Node 24.22.3 and the bundled npm for the release build. Record the SHA-256 from `npm run package-check`.
-2. Run **Verify draft assets** on `main` with the numeric draft ID and that digest. The workflow uploads the tested tarball and `SHA256SUMS`, downloads both and compares their bytes. Confirm both files and a successful run before publishing the immutable release.
-3. Run **Publish npm** on the same tagged `main` commit. The trusted publisher for `publish-npm.yml` must permit staging. The job checks the registry, verifies the tag and stages the tested tarball. A maintainer must review the pending package and approve it with 2FA. Stable versions use `latest` and prereleases use `next`. Check pending stages before retrying.
-4. Verify the public npm version and install it from an empty cache before changing the quick start.
+1. Test the candidate and tag its commit on `main` with `v<version>`. Create a GitHub release draft at that tag. On Linux, set `umask 022` **before cloning**, use Node 24.22.3 and its bundled npm, and record the SHA-256 from `npm run package-check`. File permissions affect archive bytes.
+2. Run **Verify draft assets** on the tagged `main` commit with the numeric draft ID and that digest. This verifies the uploaded archive and checksum before the release becomes immutable. Check both files and publish the GitHub release.
+3. Run **Publish npm** on `main` with staging unchecked. It verifies the published release for the version in `package.json`, confirms the tag is in `main` history, rebuilds that exact commit, compares both public downloads and checks npm. This also supports a retry after documentation changes without moving the tag. A successful check does not stage a package.
+4. Check `npm trust list ops-drift-gate` and `npm stage list ops-drift-gate` as a signed-in maintainer. The trusted GitHub publisher needs stage permission for `kylelloyd63-star/ops-drift-gate`, workflow `publish-npm.yml`, with no environment. If no stage is pending, run **Publish npm** again with staging checked. Only the separate staging job receives OIDC permission. It checks the downloaded archive against the verified digest and asks npm to stage it.
+5. Inspect the pending package, version, contents and tag. Approve it on npm with 2FA. Stable releases use `latest` and prereleases use `next`. Verify the public version, integrity, provenance and an empty-cache install before updating the channel table, matching examples and distribution tests.
 
-Check the provenance statement on the npm page of the version you install. Versions `0.1.2` and earlier and the `0.2.0-rc.0` preview were published without one.
+Check the provenance statement on the npm page of the version you install. The registry does not list attestations for the 0.1.2 stable release or the 0.2.0-rc.0 preview.
 
 ## Roadmap
 

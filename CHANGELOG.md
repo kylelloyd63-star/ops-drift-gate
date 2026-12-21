@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Check the stable and preview npm tags, the GitHub Action tag and both downloadable files against the installation examples.
+- Separate rebuilding an immutable GitHub release from staging it on npm. Verification is the default. Staging and maintainer approval are explicit steps.
+
 ## 0.1.5
 
 - Contributor tests exercise every stress case without failing on host scheduling delays. Run `npm run benchmark` for the original timing budgets with a warmup and three measured samples.
