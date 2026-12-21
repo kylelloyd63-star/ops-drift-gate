@@ -46,7 +46,9 @@ jobs:
         run: |
           set -euo pipefail
           umask 022
-          git worktree add --detach "$RUNNER_TEMP/source" "$SOURCE"
+          # A linked worktree has a .git file, outside the scanner's supported scope.
+          git clone --no-local --no-checkout . "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" checkout --detach "$SOURCE"
           cd "$RUNNER_TEMP/source"
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check

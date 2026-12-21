@@ -41,7 +41,8 @@ test("only the npm job has OIDC and stages the tested archive for later approval
   const [verifyJob, stageJob] = publish.split("\n  publish:\n");
   assert.match(verifyJob, /default: false/);
   assert.match(verifyJob, /release-check\.mjs --npm/);
-  assert.match(verifyJob, /git worktree add --detach/);
+  assert.match(verifyJob, /git clone --no-local --no-checkout/);
+  assert.match(verifyJob, /checkout --detach "\$SOURCE"/);
   assert.match(verifyJob, /cmp "\$archive" downloaded\.tgz/);
   assert.doesNotMatch(verifyJob, /id-token:|npm stage publish/);
   assert.match(stageJob, /needs: verify/);

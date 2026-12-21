@@ -182,7 +182,7 @@ Candidates are informational. They never create provider evidence and never chan
 
 ## GitHub Action
 
-Start with a report on each pull request. Save this as `.github/workflows/ops-drift.yml`. It uses read-only permissions and runs in a separate job before any project scripts. The report appears in the job summary. Scan errors still fail the job.
+See the [v0.1.5 Action source](https://github.com/kylelloyd63-star/ops-drift-gate/tree/v0.1.5). Start with a report on each pull request. Save this as `.github/workflows/ops-drift.yml`. It uses read-only permissions and runs in a separate job before any project scripts. The report appears in the job summary. Scan errors still fail the job.
 
 ```yaml
 name: Operational custody check
